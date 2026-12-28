@@ -30,7 +30,7 @@ import (
 	"github.com/Allan-Ngugi-Nganga/kahal/web"
 )
 
-var version = "0.3.4"
+var version = "0.3.5"
 
 const repoURL = "https://github.com/Allan-Ngugi-Nganga/kahal"
 
