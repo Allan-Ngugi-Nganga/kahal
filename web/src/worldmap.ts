@@ -25,11 +25,11 @@ function build(): void {
   const o = off.getContext("2d"); if (!o) return;
   o.setTransform(dpr, 0, 0, dpr, 0, 0);
   const dark = matchMedia("(prefers-color-scheme: dark)").matches;
-  o.fillStyle = dark ? "rgba(255,255,255,0.12)" : "rgba(17,17,17,0.11)";
+  o.fillStyle = dark ? "rgba(255,255,255,0.14)" : "rgba(17,17,17,0.13)";
   const sx = mapW / COLS, sy = mapH / ROWS;
   for (let y = 0; y < ROWS; y++) for (let x = 0; x < COLS; x++) {
     if (!isLand(y * COLS + x)) continue;
-    o.beginPath(); o.arc(mapX + (x + .5) * sx, mapY + (y + .5) * sy, Math.min(1.45, Math.max(.65, sx * .19)), 0, Math.PI * 2); o.fill();
+    o.beginPath(); o.arc(mapX + (x + .5) * sx, mapY + (y + .5) * sy, Math.min(1.5, Math.max(.95, sx * .2)), 0, Math.PI * 2); o.fill();
   }
   draw(performance.now());
 }
