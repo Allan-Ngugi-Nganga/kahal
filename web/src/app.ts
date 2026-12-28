@@ -66,6 +66,7 @@ const peerName = $<HTMLElement>("peer-name");
 const peerDistance = $<HTMLElement>("peer-distance");
 const toastEl = $<HTMLElement>("toast");
 const livePill = $<HTMLElement>("live-pill");
+const earlyNote = $<HTMLElement>("early-note");
 const vibesOpen = $<HTMLButtonElement>("vibes-open");
 const STORE_KEY = "kahal.passport.v1";
 const TOPIC_KEY = "kahal.topic";
@@ -569,16 +570,30 @@ function handleFrame(msg: any): void {
 }
 
 function renderLive(): void {
-  if (!lastTelemetry) return;
+  if (!lastTelemetry) {
+    livePill.hidden = true;
+    earlyNote.hidden = true;
+    return;
+  }
   const n = Number(lastTelemetry.online_count);
   const c = Number(lastTelemetry.countries_count);
-  if (!Number.isFinite(n) || !Number.isFinite(c)) { livePill.hidden = true; return; }
+  if (!Number.isFinite(n) || !Number.isFinite(c)) {
+    livePill.hidden = true;
+    earlyNote.hidden = true;
+    return;
+  }
+  if (n < 10) {
+    livePill.hidden = true;
+    earlyNote.hidden = false;
+    return;
+  }
   const nf = new Intl.NumberFormat(lang);
   $<HTMLElement>("online-count").textContent = tReplace(c === 1 ? "live.online_one" : "live.online_many", {
     n: nf.format(n),
     c: nf.format(c),
   });
   livePill.hidden = false;
+  earlyNote.hidden = true;
 }
 
 function paintTelemetry(tData: Telemetry): void {
@@ -994,7 +1009,7 @@ function init(): void {
           return r.json();
         })
         .then((tData: Telemetry) => paintTelemetry(tData))
-        .catch(() => { livePill.hidden = true; });
+        .catch(() => { livePill.hidden = true; earlyNote.hidden = true; });
     });
 }
 
