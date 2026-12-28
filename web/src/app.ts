@@ -622,29 +622,42 @@ function getTurnstileToken(): Promise<string> {
   const siteKey = cfg.turnstile_site_key || "";
   if (!siteKey) return Promise.resolve("");
   return new Promise((resolve) => {
-    const existing = (window as any).turnstile;
+    let settled = false;
+    const finish = (token: string) => {
+      if (settled) return;
+      settled = true;
+      resolve(token);
+    };
     const setup = (turnstile: any) => {
+      if (!turnstile || typeof turnstile.render !== "function") { finish(""); return; }
       tokenResolver = (token: string) => {
         tokenResolver = null;
-        resolve(token);
+        finish(token);
       };
-      if (!turnstileWidget) {
-        turnstileWidget = turnstile.render("#turnstile", {
-          sitekey: siteKey,
-          callback: (token: string) => tokenResolver?.(token),
-          "error-callback": () => resolve(""),
-        });
-      } else {
-        turnstile.reset(turnstileWidget);
+      try {
+        if (!turnstileWidget) {
+          turnstileWidget = turnstile.render("#turnstile", {
+            sitekey: siteKey,
+            callback: (token: string) => tokenResolver?.(token),
+            "error-callback": () => finish(""),
+          });
+        } else {
+          turnstile.reset(turnstileWidget);
+        }
+      } catch {
+        tokenResolver = null;
+        finish("");
       }
     };
-    if (existing) { setup(existing); return; }
+    const existing = (window as any).turnstile;
+    if (existing && typeof existing.render === "function") { setup(existing); return; }
     const script = document.createElement("script");
     script.src = "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
     script.async = true;
     script.onload = () => setup((window as any).turnstile);
-    script.onerror = () => resolve("");
+    script.onerror = () => finish("");
     document.head.appendChild(script);
+    window.setTimeout(() => { if (!settled) finish(""); }, 15000);
   });
 }
 
