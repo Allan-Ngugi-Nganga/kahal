@@ -13,7 +13,7 @@ Browser A                    Kahal single Go binary                 Browser B
 | ECDH P-256    | ---------> | epoll + worker pool            | <---- | ECDH P-256    |
 | AES-256-GCM   |  key/msg   | 16-frame non-blocking queue    |       | AES-256-GCM   |
 | plaintext     | ---------> | internal/match                | ----> | plaintext     |
-| stays local   |  skip/     |  topic queues + 6s fallback    |       | stays local   |
+| stays local   |  skip/     |  single global queue           |       | stays local   |
 |               |  report    |  pair lifecycle, skip/requeue  |       |               |
 +---------------+            |  O(1) 1-to-1 relay, 1024B cap  |       +---------------+
                              |  report strikes -> 15m shadow-ban
@@ -34,37 +34,42 @@ Browser A                    Kahal single Go binary                 Browser B
 
 ## How it works
 
-- **Matchmaker**: queues for `""` (global random), `late-night`, `builders`, `music`, `tech`, and `vent`. A topic queue that has no match after **6 seconds** notifies the client (`topic_fallback`) and moves it to the global queue.
+- **Matchmaker**: one global FIFO queue. Old clients may still send `topic`; the server ignores it and pairs from the same queue.
 - **Pair lifecycle**: a match gets a random `pair_id`; both peers receive the partner's country (from trusted `CF-IPCountry` only) and the approximate great-circle distance between embedded ISO-3166 country centroids. Nothing is stored.
 - **O(1) relay**: only two peers ever see a pair's frames. The server caps encrypted `msg` ciphertext at **1024 decoded bytes**, validates framing/sizes, and never decrypts or inspects plaintext.
-- **E2EE handshake**: each browser generates an ephemeral ECDH P-256 keypair on every match, sends the raw public key as a base64 string in a `key` frame, derives an AES-256-GCM key, and computes a 4-character verification seal: `SHA-256(sorted(pubA, pubB))[:4]` (first 2 bytes, uppercase hex). Both sides compute the same seal, verified in the UI by tapping **Encrypted**.
-- **Per-message encryption**: fresh 12-byte random IV for every message; plaintext exists only in the browser. Keys are dropped from JS state on skip, disconnect, or partner-left; a new match generates a fresh pair.
+- **E2EE handshake**: each browser generates a non-extractable ephemeral ECDH P-256 keypair on every match, sends the raw public key as a base64 string in a `key` frame, derives an AES-256-GCM key with HKDF-SHA256 (`salt=pair_id`, `info=kahal-v1`), and shows a 16-character verification seal: first 8 bytes of `SHA-256(sorted pubs)` grouped `XXXX-XXXX-XXXX-XXXX`.
+- **Per-message encryption**: fresh 12-byte random IV for every message; an encrypted counter drops replayed or out-of-order text frames. Keys are dropped from JS state on skip, disconnect, or partner-left; a new match generates a fresh pair.
+- **Voice notes**: recorded clips only, never live calls. Both peers must send 3 text messages, then both tap Allow voice. Clips are capped at 30 seconds, AES-GCM encrypted with `pair_id + note_id` as AAD, sent in 6 KB chunks, and relayed only while voice is enabled. The server validates MIME, chunk count, duration and byte total but never stores or decodes audio. Playback uses object URLs that are revoked on skip, next, partner leave or page close.
 - **Abuse controls**: `report` records distinct boot-salted HMAC session-key reports against the current partner; **3 distinct reporter sessions** shadow-ban that session from matching for **15 minutes** in RAM. Slow consumers (16-frame queue full) are dropped and counted.
 - **Good-chat ratings**: a `rate` frame is accepted at most once per peer per finished pair, only after the pair ended, and only when the pair exchanged at least **6** ciphertext messages. The partner's `CF-IPCountry` code receives the credit in a RAM-only `map[string]*CountryVibe` (`TotalChats`, `GoodChats`). `top_countries` exposes up to five countries with at least 3 rated chats, sorted by `good_pct` desc then `chats` desc.
 - **Transport**: `github.com/gobwas/ws` + `wsutil`, Linux `epoll` (`internal/netpoll`) with one-shot notifications and a fixed pool of `runtime.GOMAXPROCS(0)*2` workers; no reader goroutine per idle connection on Linux. macOS uses the local net-loop fallback.
 - **Privacy**: boot-time 32-byte random salt in RAM; per-session key is `HMAC-SHA256(salt, clientIP)` and never leaves memory; raw IPs are never stored or logged.
-- **Telemetry**: 1 Hz snapshot with `online_count`, `active_pairs`, `countries_count`, `active_countries` (ISO-2 array), `top_countries` (`[{code, good_pct, chats}]`), `cpu_pct`, `ram_mb`, `temp_c` (graceful fallback if hwmon is unavailable), and `p99_ms`; exposed at `/telemetry`, pushed as a lightweight frame, stored in an `atomic.Pointer[Snapshot]`.
+- **Telemetry**: 1 Hz snapshot with `online_count`, `active_pairs`, `countries_count`, `active_countries` (ISO-2 array), `top_countries` (`[{code, good_pct, chats}]`), and `p99_ms`; exposed at `/telemetry`, pushed as a lightweight frame, stored in an `atomic.Pointer[Snapshot]`.
 - **Kill switch**: `--shutdown-at` RFC3339 sends a final `system` frame, closes WebSockets, and serves an embedded post-mortem page. `--admin-addr` must stay loopback.
-- **Frontend**: vanilla TypeScript + CSS, zero frameworks. Full-bleed landing with an ultra-minimal inline dotted world map (80x40 land bitmask + active-country pulses), contact-style chat header, grouped bubbles with last-in-group timestamps, animated typing dots, 6+ message end-of-chat rating bar, partner-left notice, double-tap Next/Skip, Passport, Tonight's Friendliest Countries leaderboard, and canvas-generated 1200x630 share card. Auto light/dark via `prefers-color-scheme`; verified at 390px and 1440px with no horizontal overflow. Total page+CSS+JS gzip is about **13 KB** (<16 KB budget).
+- **Frontend**: vanilla TypeScript + CSS, zero frameworks. Full-bleed landing with the dotted world map and active-country pulses, contact-style chat header, grouped text/voice bubbles with timestamps, typing dots, 6+ message end-of-chat rating bar, partner-left notice, double-tap Next/Skip, Passport, leaderboard, and canvas share card. Voice notes use native `MediaRecorder` and a separate `voice.js` module. Auto light/dark; verified at 390px and 1440px. The page+CSS+app JS shell stays under **16 KB gzip**.
 
 ## Wire protocol
 
 Client to server:
 
-- `{"type":"find","topic":"music"}` (`topic` optional; `""` or a known topic)
+- `{"type":"find"}` (any legacy `topic` field is ignored)
 - `{"type":"key","key":"<base64 raw public key>"}`
 - `{"type":"msg","iv":"<base64 12-byte IV>","data":"<base64 AES-GCM ciphertext>"}` (`ciphertext` is accepted as an alias for `data`; <=1024 decoded bytes)
 - `{"type":"typing","typing":true}`
-- `{"type":"skip"}` (tears down pair, partner gets `partner_left` with the exchanged message count, sender is re-queued in the same topic)
-- `{"type":"report"}` (reports current partner)
+- `{"type":"skip"}` (tears down pair, partner gets `partner_left` with the exchanged message count, sender is re-queued in the global queue)
+- `{"type":"report"}` (reports current partner, regardless of message type)
 - `{"type":"rate","good":true}` (once per finished pair, >=6 messages; credits partner country; `good:false` counts a rated chat without a good point)
+- `{"type":"voice_ok"}` / `{"type":"voice_off"}` (pair voice consent; enabled only when both consent)
+- `{"type":"vn_start","id":"<16 hex>","mime":"<allowed>","dur_ms":<int>,"chunks":<1-12>,"iv":"<b64 12-byte IV>"}`
+- `{"type":"vn_chunk","id":"<16 hex>","seq":<int>,"data":"<b64 ciphertext chunk>"}` (own 15 chunks/sec bucket)
+- `{"type":"vn_end","id":"<16 hex>"}`
 
 Server to client:
 
 - `welcome` (`id`, `country`)
-- `matched` (`pair_id`, `topic`, `peer_country`, `distance_km`)
-- `topic_fallback` (after 6 seconds waiting in an empty topic queue)
-- `key`, `msg`, `typing` relayed from the partner
+- `matched` (`pair_id`, `peer_country`, `distance_km`)
+- `key`, `msg`, `typing`, `vn_start`, `vn_chunk`, `vn_end` relayed from the partner
+- `voice_ready` (both sides have sent 3+ text messages), `voice_ok` (`enabled`, `you`, `peer`), `voice_off`
 - `partner_left` (`messages` count lets the client show the 6+ end-of-chat bar)
 - `rated` (`good` boolean ack for a rate frame)
 - `reported`
@@ -74,7 +79,7 @@ Server to client:
 
 ## Quick start
 
-Requires Go 1.26+ (the `gobwas/ws` v1.6.1 module requires it; Go 1.26 satisfies the Go 1.24+ brief).
+Requires Go 1.27.5+ (the `gobwas/ws` v1.6.1 module requires Go 1.26; the Dockerfile and local toolchain pin 1.27.5).
 
 ```bash
 make test
@@ -171,7 +176,7 @@ BenchmarkPairRelay-2           299820    3985 ns/op   776 B/op   19 allocs/op
 - **Turnstile is optional** because local/dev setups may not have keys; production should set both secret and site key.
 - **Shadow-bans and session keys are in RAM** and reset on restart; reports count distinct session keys (per boot-salted HMAC of the client IP), not accounts.
 - **Plaintext never reaches the server**, so server-side content moderation is not possible; abuse handling is limited to pairing state, reports, shadow-bans, and frame size limits.
-- **Frontend budget** is verified by `web.TestFrontendBudget`: page, CSS and JS together gzip to about 13 KB (<16 KB).
+- **Frontend budget** is verified by `web.TestFrontendBudget` for the page, CSS and app shell JS (<16 KB gzip); the separate voice module loads alongside it.
 
 ## Contributing
 

@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <title>Kahal · Talk to a stranger</title>
 <meta name="description" content="Talk to a stranger. End-to-end encrypted in your browser. Gone when you leave.">
-<link rel="preload" href="/static/inter.woff2?v=0.3.8" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/static/style.css?v=0.3.8">
+<link rel="preload" href="/static/inter.woff2?v=0.4.0" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/static/style.css?v=0.4.0">
 </head>
 <body>
 <div id="app" class="app">
@@ -44,32 +44,6 @@
       <p id="early-note" class="early" hidden data-i18n="live.early">You're early. Be the first to say hi.</p>
       <h1><span data-i18n="hero.talk">Talk to a</span> <span class="accent" data-i18n="hero.stranger">stranger.</span></h1>
       <p class="sub"><span data-i18n="hero.sub1">One tap. End-to-end encrypted in your browser.</span><br> <span data-i18n="hero.sub2">Gone when you leave.</span></p>
-      <div id="topics" class="topics" role="group" aria-label="Optional topic" data-i18n-aria="hero.topics">
-        <button type="button" class="topic active" data-topic="" aria-pressed="true">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m18 14 4 4-4 4"/><path d="m18 2 4 4-4 4"/><path d="M2 18h1.4c1.3 0 2.5-.6 3.3-1.7l6.1-8.6c.7-1.1 2-1.7 3.3-1.7H22"/><path d="M2 6h1.9c1.5 0 2.9.9 3.6 2.2"/><path d="M22 18h-5.9c-1.3 0-2.6-.7-3.3-1.8l-.5-.8"/></svg>
-          <span data-i18n="topic.random">random</span>
-        </button>
-        <button type="button" class="topic" data-topic="late-night" aria-pressed="false">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
-          <span data-i18n="topic.late_night">late night</span>
-        </button>
-        <button type="button" class="topic" data-topic="builders" aria-pressed="false">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
-          <span data-i18n="topic.builders">builders</span>
-        </button>
-        <button type="button" class="topic" data-topic="music" aria-pressed="false">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
-          <span data-i18n="topic.music">music</span>
-        </button>
-        <button type="button" class="topic" data-topic="tech" aria-pressed="false">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 16V7a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v9m16 0H4m16 0 1.28 2.55a1 1 0 0 1-.9 1.45H3.62a1 1 0 0 1-.9-1.45L4 16"/></svg>
-          <span data-i18n="topic.tech">tech</span>
-        </button>
-        <button type="button" class="topic" data-topic="vent" aria-pressed="false">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12.8 19.6A2 2 0 1 0 14 16H2"/><path d="M17.5 8a2.5 2.5 0 1 1 2 4H2"/><path d="M9.8 4.4A2 2 0 1 1 11 8H2"/></svg>
-          <span data-i18n="topic.vent">vent</span>
-        </button>
-      </div>
       <button id="start" class="primary" type="button">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/></svg>
         <span data-i18n="hero.start">Start Chatting</span>
@@ -80,7 +54,7 @@
     </main>
 
     <div class="earth-glow" aria-hidden="true"></div>
-    <img id="earth" class="earth" src="/static/earth.webp?v=0.3.8" alt="" aria-hidden="true" loading="eager" fetchpriority="high" width="1672" height="193">
+    <img id="earth" class="earth" src="/static/earth.webp?v=0.4.0" alt="" aria-hidden="true" loading="eager" fetchpriority="high" width="1672" height="193">
     <footer class="landing-footer">
       <button id="about-open" class="footer-live" type="button" data-i18n="footer.live">Running live on a 35W mini-PC</button>
       <span aria-hidden="true"> · </span>
@@ -96,6 +70,7 @@
           <div class="peer-text">
             <div id="peer-name" class="peer-name">Stranger</div>
             <div class="peer-sub"><span class="dot"></span><span id="peer-distance">Searching…</span> · <button id="seal-btn" class="seal-btn" type="button" title="End-to-end encryption verification seal" data-i18n-title="chat.seal_title" data-i18n="chat.encrypted">Encrypted</button></div>
+            <button id="voice-chip" class="voice-chip" type="button" hidden>Allow voice</button>
           </div>
         </div>
         <div class="header-actions">
@@ -110,11 +85,19 @@
     <footer class="composer">
       <div class="composer-in">
         <button id="skip-btn" class="skip-btn" type="button" data-i18n="chat.skip">Skip</button>
+        <div id="recording" class="recording" hidden>
+          <span class="rec-dot" aria-hidden="true"></span>
+          <span id="rec-time" class="rec-time">0:00</span>
+          <span id="rec-level" class="rec-level" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
+          <span class="rec-hint" data-i18n="voice.hint">Slide left to cancel</span>
+        </div>
         <input id="message-input" class="message-input" type="text" maxlength="500" placeholder="Message..." data-i18n-placeholder="chat.placeholder" autocomplete="off" autocorrect="on" autocapitalize="sentences" spellcheck="true" enterkeyhint="send" disabled>
+        <button id="mic-btn" class="mic-btn" type="button" aria-label="Record voice note" data-i18n-aria="voice.record" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><path d="M12 19v3"/></svg></button>
         <button id="send-btn" class="send-btn" type="button" aria-label="Send message" data-i18n-aria="chat.send" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 7-7 7 7"/><path d="M12 19V5"/></svg></button>
       </div>
     </footer>
   </section>
+  <audio id="voice-audio" preload="metadata" controlslist="nodownload" hidden></audio>
 </div>
 
 <dialog id="vibes-modal" class="modal">
@@ -155,7 +138,8 @@
 </dialog>
 
 <div id="toast" class="toast" role="status" hidden></div>
-<script src="/static/i18n.js?v=0.3.8" defer></script>
-<script src="/static/app.js?v=0.3.8" defer></script>
+<script src="/static/i18n.js?v=0.4.0" defer></script>
+<script src="/static/voice.js?v=0.4.0" defer></script>
+<script src="/static/app.js?v=0.4.0" defer></script>
 </body>
 </html>

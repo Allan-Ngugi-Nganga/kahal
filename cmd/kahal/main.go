@@ -30,7 +30,7 @@ import (
 	"github.com/Allan-Ngugi-Nganga/kahal/web"
 )
 
-var version = "0.3.8"
+var version = "0.4.0"
 
 const repoURL = "https://github.com/Allan-Ngugi-Nganga/kahal"
 
@@ -149,7 +149,6 @@ func main() {
 			"turnstile_site_key": turnstileSiteKey,
 			"repo":               repoURL,
 			"version":            version,
-			"topics":             []string{"", "late-night", "builders", "music", "tech", "vent"},
 		}
 		if !shutdownAt.IsZero() {
 			cfg["shutdown_at"] = shutdownAt.Format(time.RFC3339)
@@ -158,6 +157,7 @@ func main() {
 	})
 	public.HandleFunc("/static/style.css", asset("style.css", "text/css; charset=utf-8"))
 	public.HandleFunc("/static/app.js", asset("app.js", "application/javascript; charset=utf-8"))
+	public.HandleFunc("/static/voice.js", asset("static/voice.js", "application/javascript; charset=utf-8"))
 	public.HandleFunc("/static/i18n.js", asset("static/i18n.js", "application/javascript; charset=utf-8"))
 	public.HandleFunc("/static/earth.webp", asset("static/earth.webp", "image/webp"))
 	public.HandleFunc("/static/inter.woff2", asset("static/inter.woff2", "font/woff2"))
@@ -320,11 +320,11 @@ func envInt(name string, fallback int) int {
 func securityHeaders(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
-		h.Set("Content-Security-Policy", "default-src 'none'; script-src 'self' https://challenges.cloudflare.com; frame-src https://challenges.cloudflare.com; connect-src 'self' https://challenges.cloudflare.com; style-src 'self'; img-src 'self' data: blob:; font-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+		h.Set("Content-Security-Policy", "default-src 'none'; script-src 'self' https://challenges.cloudflare.com; frame-src https://challenges.cloudflare.com; connect-src 'self' https://challenges.cloudflare.com; style-src 'self'; img-src 'self' data: blob:; font-src 'self'; media-src 'self' blob:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
 		h.Set("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("Referrer-Policy", "no-referrer")
-		h.Set("Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=()")
+		h.Set("Permissions-Policy", "camera=(), microphone=(self), geolocation=(), payment=()")
 		h.Set("Cross-Origin-Opener-Policy", "same-origin")
 		next.ServeHTTP(w, r)
 	})

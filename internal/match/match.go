@@ -19,15 +19,19 @@ import (
 )
 
 const (
-	FallbackAfter      = 6 * time.Second
 	BanDuration        = 15 * time.Minute
 	MaxCiphertextBytes = 1024
 	MaxKeyBytes        = 2048
 	MaxIVBytes         = 32
+	MaxVoiceChunks     = 12
+	MaxVoiceDurationMS = 31000
+	MaxVoiceBytes      = 80 << 10
+	MaxVoiceNotesPair  = 20
+	VoiceNoteRate      = 10 * time.Second
+	MaxTextForVoice    = 3
 )
 
 var (
-	ErrInvalidTopic      = errors.New("unknown topic")
 	ErrNotConnected      = errors.New("not connected")
 	ErrNotPaired         = errors.New("not paired")
 	ErrShadowBanned      = errors.New("matching temporarily unavailable")
@@ -36,10 +40,19 @@ var (
 	ErrNotFinished       = errors.New("pair is not finished")
 	ErrAlreadyRated      = errors.New("pair already rated")
 	ErrNotEnoughMessages = errors.New("pair has fewer than 6 messages")
+	ErrVoiceNotReady     = errors.New("voice is not available yet")
+	ErrVoiceDisabled     = errors.New("voice is not enabled")
+	ErrVoiceRate         = errors.New("voice note rate limit")
+	ErrVoiceLimit        = errors.New("voice note pair limit")
+	ErrVoiceBusy         = errors.New("voice note already in progress")
+	ErrVoiceInvalid      = errors.New("invalid voice note")
+	ErrVoiceTooLarge     = errors.New("voice note exceeds limit")
 )
 
-var allowedTopics = map[string]bool{
-	"": true, "late-night": true, "builders": true, "music": true, "tech": true, "vent": true,
+var allowedVoiceMimes = map[string]bool{
+	"audio/webm;codecs=opus": true,
+	"audio/mp4":              true,
+	"audio/ogg;codecs=opus":  true,
 }
 
 // Peer is the minimal transport surface the matchmaker needs. Send accepts a
@@ -51,13 +64,22 @@ type Peer interface {
 	SessionKey() string
 }
 
-// Pair is one live 1-to-1 match.
+// Pair is one live 1-to-1 match. Voice fields are RAM-only per-pair state;
+// no audio bytes are ever retained here.
 type Pair struct {
 	ID      string
-	Topic   string
 	A, B    Peer
 	Started time.Time
 	Msgs    int
+
+	TextA, TextB   int
+	VoiceA, VoiceB bool
+	VoiceEnabled   bool
+	voiceReadySent bool
+	VoiceNotes     int
+	VoiceLastA     time.Time
+	VoiceLastB     time.Time
+	VoiceActive    map[uint64]*voiceNote
 }
 
 // CountryVibe is a RAM-only per-country chat reputation counter.
@@ -82,22 +104,25 @@ type finishedPair struct {
 }
 
 type waiter struct {
-	peer  Peer
-	topic string
-	token uint64
-	timer *time.Timer
+	peer Peer
+}
+
+type voiceNote struct {
+	id       string
+	chunks   int
+	received int
+	bytes    int
+	seen     map[int]bool
 }
 
 type Matchmaker struct {
 	mu sync.Mutex
 
 	peers      map[uint64]Peer
-	queues     map[string][]*waiter
+	queue      []*waiter
 	waiters    map[uint64]*waiter
 	pairByPeer map[uint64]*Pair
 	pairs      map[string]*Pair
-
-	fallbackAfter time.Duration
 
 	// reports[targetSession][reporterSession] = last report time.
 	reports  map[string]map[string]time.Time
@@ -121,29 +146,17 @@ type Matchmaker struct {
 
 func New() *Matchmaker {
 	m := &Matchmaker{
-		peers:         map[uint64]Peer{},
-		queues:        map[string][]*waiter{},
-		waiters:       map[uint64]*waiter{},
-		pairByPeer:    map[uint64]*Pair{},
-		pairs:         map[string]*Pair{},
-		reports:       map[string]map[string]time.Time{},
-		banUntil:      map[string]time.Time{},
-		finished:      map[uint64]finishedPair{},
-		countryVibes:  map[string]*CountryVibe{},
-		fallbackAfter: FallbackAfter,
-	}
-	for t := range allowedTopics {
-		m.queues[t] = nil
+		peers:        map[uint64]Peer{},
+		waiters:      map[uint64]*waiter{},
+		pairByPeer:   map[uint64]*Pair{},
+		pairs:        map[string]*Pair{},
+		reports:      map[string]map[string]time.Time{},
+		banUntil:     map[string]time.Time{},
+		finished:     map[uint64]finishedPair{},
+		countryVibes: map[string]*CountryVibe{},
+		nextToken:    0,
 	}
 	return m
-}
-
-// SetFallbackAfter changes the topic-to-global fallback delay. It is useful
-// in tests; callers should set it before pairing starts.
-func (m *Matchmaker) SetFallbackAfter(d time.Duration) {
-	if d > 0 {
-		m.fallbackAfter = d
-	}
 }
 
 // Connect registers a live connection. It is called once after a WebSocket
@@ -182,12 +195,9 @@ func (m *Matchmaker) Disconnect(id uint64) {
 	}
 }
 
-// Find validates a topic, leaves any current match, and enqueues the peer.
-// If another peer is already waiting in that queue they are paired at once.
-func (m *Matchmaker) Find(id uint64, topic string) error {
-	if !allowedTopics[topic] {
-		return ErrInvalidTopic
-	}
+// Find leaves any current match and enqueues the peer in the single global
+// queue. Old clients may still send a topic field; it is ignored by the WS layer.
+func (m *Matchmaker) Find(id uint64) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	p := m.peers[id]
@@ -210,67 +220,30 @@ func (m *Matchmaker) Find(id uint64, topic string) error {
 			send(partner, map[string]any{"type": "partner_left", "messages": msgs})
 		}
 	}
-	return m.findLocked(p, topic)
+	return m.findLocked(p)
 }
 
-func (m *Matchmaker) findLocked(p Peer, topic string) error {
+func (m *Matchmaker) findLocked(p Peer) error {
 	if m.isBannedLocked(p, time.Now()) {
 		return ErrShadowBanned
 	}
-	q := m.queues[topic]
-	for len(q) > 0 {
-		candidate := q[0]
-		q = q[1:]
-		m.queues[topic] = q
+	for len(m.queue) > 0 {
+		candidate := m.queue[0]
+		m.queue = m.queue[1:]
 		delete(m.waiters, candidate.peer.ID())
-		if candidate.timer != nil {
-			candidate.timer.Stop()
-		}
 		if _, ok := m.peers[candidate.peer.ID()]; !ok || candidate.peer.ID() == p.ID() {
 			continue
 		}
-		m.createPairLocked(p, candidate.peer, topic)
+		m.createPairLocked(p, candidate.peer)
 		return nil
 	}
-	token := m.nextToken + 1
-	m.nextToken = token
-	w := &waiter{peer: p, topic: topic, token: token}
-	m.waiters[p.ID()] = w
-	m.queues[topic] = append(m.queues[topic], w)
-	if topic != "" {
-		delay := m.fallbackAfter
-		w.timer = time.AfterFunc(delay, func() { m.fallback(p.ID(), token, topic) })
-	}
+	m.nextToken++
+	m.waiters[p.ID()] = &waiter{peer: p}
+	m.queue = append(m.queue, m.waiters[p.ID()])
 	return nil
 }
 
-func (m *Matchmaker) fallback(peerID, token uint64, oldTopic string) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	w := m.waiters[peerID]
-	if w == nil || w.token != token || w.topic != oldTopic {
-		return
-	}
-	m.removeWaiterFromQueueLocked(w)
-	delete(m.waiters, peerID)
-	if w.timer != nil {
-		w.timer.Stop()
-	}
-	p := m.peers[peerID]
-	if p == nil || m.isBannedLocked(p, time.Now()) {
-		return
-	}
-	if _, paired := m.pairByPeer[peerID]; paired {
-		return
-	}
-	send(p, map[string]any{
-		"type": "topic_fallback", "topic": oldTopic,
-		"message": "No one is in that topic right now. Searching globally.",
-	})
-	_ = m.findLocked(p, "")
-}
-
-func (m *Matchmaker) createPairLocked(a, b Peer, topic string) {
+func (m *Matchmaker) createPairLocked(a, b Peer) {
 	if a == nil || b == nil || a.ID() == b.ID() {
 		return
 	}
@@ -287,7 +260,7 @@ func (m *Matchmaker) createPairLocked(a, b Peer, topic string) {
 		// to a time-derived id rather than failing a match.
 		idBytes = []byte(time.Now().UTC().Format("20060102150405.000"))
 	}
-	pair := &Pair{ID: hex.EncodeToString(idBytes), Topic: topic, A: a, B: b, Started: time.Now()}
+	pair := &Pair{ID: hex.EncodeToString(idBytes), A: a, B: b, Started: time.Now()}
 	delete(m.finished, a.ID())
 	delete(m.finished, b.ID())
 	m.pairs[pair.ID] = pair
@@ -299,11 +272,11 @@ func (m *Matchmaker) createPairLocked(a, b Peer, topic string) {
 	// Round to a tenth of a kilometre; the UI displays whole km.
 	dist = math.Round(dist*10) / 10
 	send(a, map[string]any{
-		"type": "matched", "pair_id": pair.ID, "topic": topic,
+		"type": "matched", "pair_id": pair.ID,
 		"peer_country": cb, "distance_km": dist,
 	})
 	send(b, map[string]any{
-		"type": "matched", "pair_id": pair.ID, "topic": topic,
+		"type": "matched", "pair_id": pair.ID,
 		"peer_country": ca, "distance_km": dist,
 	})
 	m.pairsFormed.Add(1)
@@ -332,25 +305,26 @@ func (m *Matchmaker) removePairLocked(p *Pair) {
 }
 
 func (m *Matchmaker) removeWaiterFromQueueLocked(w *waiter) {
-	q := m.queues[w.topic]
-	for i, candidate := range q {
+	for i, candidate := range m.queue {
 		if candidate == w {
-			m.queues[w.topic] = append(q[:i], q[i+1:]...)
+			m.queue = append(m.queue[:i], m.queue[i+1:]...)
 			return
 		}
 	}
 }
 
 func (m *Matchmaker) removeWaiterLocked(peerID uint64) {
-	w := m.waiters[peerID]
-	if w == nil {
+	if _, ok := m.waiters[peerID]; !ok {
 		return
 	}
-	m.removeWaiterFromQueueLocked(w)
 	delete(m.waiters, peerID)
-	if w.timer != nil {
-		w.timer.Stop()
+	q := m.queue[:0]
+	for _, w := range m.queue {
+		if w.peer.ID() != peerID {
+			q = append(q, w)
+		}
 	}
+	m.queue = q
 }
 
 // RelayKey forwards an opaque ECDH public key to the current partner.
@@ -411,11 +385,216 @@ func (m *Matchmaker) RelayMsg(id uint64, ivB64, ciphertextB64 string) error {
 	if partner.Send(payload) {
 		if pair != nil {
 			pair.Msgs++
+			if pair.A.ID() == id {
+				pair.TextA++
+			} else {
+				pair.TextB++
+			}
+			if !pair.voiceReadySent && pair.TextA >= MaxTextForVoice && pair.TextB >= MaxTextForVoice {
+				pair.voiceReadySent = true
+				send(pair.A, map[string]any{"type": "voice_ready"})
+				send(pair.B, map[string]any{"type": "voice_ready"})
+			}
 		}
 		m.relayed.Add(1)
 	}
 	m.noteLatency(time.Since(start))
 	return nil
+}
+
+// VoiceOK records one side's consent; voice is enabled only once both sides
+// have consented. Only per-pair booleans are kept in RAM.
+func (m *Matchmaker) VoiceOK(id uint64) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	pair := m.pairByPeer[id]
+	if pair == nil {
+		return ErrNotPaired
+	}
+	if pair.TextA < MaxTextForVoice || pair.TextB < MaxTextForVoice {
+		return ErrVoiceNotReady
+	}
+	if pair.A.ID() == id {
+		pair.VoiceA = true
+	} else {
+		pair.VoiceB = true
+	}
+	pair.VoiceEnabled = pair.VoiceA && pair.VoiceB
+	sendVoiceState(pair)
+	return nil
+}
+
+func sendVoiceState(pair *Pair) {
+	if pair == nil {
+		return
+	}
+	if pair.A != nil {
+		send(pair.A, map[string]any{
+			"type": "voice_ok", "enabled": pair.VoiceEnabled,
+			"you": pair.VoiceA, "peer": pair.VoiceB,
+		})
+	}
+	if pair.B != nil {
+		send(pair.B, map[string]any{
+			"type": "voice_ok", "enabled": pair.VoiceEnabled,
+			"you": pair.VoiceB, "peer": pair.VoiceA,
+		})
+	}
+}
+
+// VoiceOff disables voice for the pair and hides the mic for both peers.
+func (m *Matchmaker) VoiceOff(id uint64) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	pair := m.pairByPeer[id]
+	if pair == nil {
+		return ErrNotPaired
+	}
+	pair.VoiceEnabled = false
+	pair.VoiceA = false
+	pair.VoiceB = false
+	pair.VoiceActive = nil
+	send(pair.A, map[string]any{"type": "voice_off"})
+	send(pair.B, map[string]any{"type": "voice_off"})
+	return nil
+}
+
+// VoiceStart validates note metadata and relays only the start header. Audio
+// is never stored or decoded by the server.
+func (m *Matchmaker) VoiceStart(id uint64, noteID, mime string, durMS, chunks int, ivB64 string) error {
+	if !validVoiceNoteID(noteID) || !allowedVoiceMimes[mime] || durMS < 0 || durMS > MaxVoiceDurationMS || chunks <= 0 || chunks > MaxVoiceChunks {
+		return ErrVoiceInvalid
+	}
+	iv, err := decodeB64(ivB64)
+	if err != nil || len(iv) == 0 || len(iv) > MaxIVBytes {
+		return ErrBadFrame
+	}
+	now := time.Now()
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	pair := m.pairByPeer[id]
+	if pair == nil {
+		return ErrNotPaired
+	}
+	if !pair.VoiceEnabled {
+		return ErrVoiceDisabled
+	}
+	partner := pair.other(id)
+	if partner == nil {
+		return ErrNotPaired
+	}
+	isA := pair.A.ID() == id
+	if pair.VoiceActive != nil && pair.VoiceActive[id] != nil {
+		return ErrVoiceBusy
+	}
+	last := pair.VoiceLastA
+	if !isA {
+		last = pair.VoiceLastB
+	}
+	if !last.IsZero() && now.Sub(last) < VoiceNoteRate {
+		return ErrVoiceRate
+	}
+	if pair.VoiceNotes >= MaxVoiceNotesPair {
+		return ErrVoiceLimit
+	}
+	if pair.VoiceActive == nil {
+		pair.VoiceActive = map[uint64]*voiceNote{}
+	}
+	pair.VoiceNotes++
+	if isA {
+		pair.VoiceLastA = now
+	} else {
+		pair.VoiceLastB = now
+	}
+	pair.VoiceActive[id] = &voiceNote{id: noteID, chunks: chunks, seen: map[int]bool{}}
+	start := time.Now()
+	partner.Send(mustJSON(map[string]any{
+		"type": "vn_start", "id": noteID, "mime": mime,
+		"dur_ms": durMS, "chunks": chunks,
+		"iv": base64.StdEncoding.EncodeToString(iv),
+	}))
+	m.noteLatency(time.Since(start))
+	return nil
+}
+
+// VoiceChunk validates one opaque ciphertext chunk and forwards it without
+// retaining its bytes.
+func (m *Matchmaker) VoiceChunk(id uint64, noteID string, seq int, dataB64 string) error {
+	data, err := decodeB64(dataB64)
+	if err != nil || len(data) == 0 {
+		return ErrBadFrame
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	pair := m.pairByPeer[id]
+	if pair == nil {
+		return ErrNotPaired
+	}
+	if !pair.VoiceEnabled {
+		return ErrVoiceDisabled
+	}
+	active := pair.VoiceActive[id]
+	if active == nil || active.id != noteID {
+		return ErrVoiceInvalid
+	}
+	if seq < 0 || seq >= active.chunks {
+		return ErrVoiceInvalid
+	}
+	if active.seen[seq] {
+		return nil
+	}
+	if active.bytes+len(data) > MaxVoiceBytes {
+		return ErrVoiceTooLarge
+	}
+	active.bytes += len(data)
+	active.seen[seq] = true
+	active.received++
+	partner := pair.other(id)
+	if partner == nil {
+		return ErrNotPaired
+	}
+	partner.Send(mustJSON(map[string]any{
+		"type": "vn_chunk", "id": noteID, "seq": seq,
+		"data": base64.StdEncoding.EncodeToString(data),
+	}))
+	return nil
+}
+
+// VoiceEnd closes the active note metadata after relaying the end frame.
+func (m *Matchmaker) VoiceEnd(id uint64, noteID string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	pair := m.pairByPeer[id]
+	if pair == nil {
+		return ErrNotPaired
+	}
+	if !pair.VoiceEnabled {
+		return ErrVoiceDisabled
+	}
+	active := pair.VoiceActive[id]
+	if active == nil || active.id != noteID {
+		return ErrVoiceInvalid
+	}
+	delete(pair.VoiceActive, id)
+	partner := pair.other(id)
+	if partner == nil {
+		return ErrNotPaired
+	}
+	partner.Send(mustJSON(map[string]any{"type": "vn_end", "id": noteID}))
+	return nil
+}
+
+func validVoiceNoteID(id string) bool {
+	if len(id) != 16 {
+		return false
+	}
+	for i := 0; i < len(id); i++ {
+		c := id[i]
+		if !(c >= '0' && c <= '9' || c >= 'a' && c <= 'f' || c >= 'A' && c <= 'F') {
+			return false
+		}
+	}
+	return true
 }
 
 // RelayTyping forwards a boolean typing indicator.
@@ -433,7 +612,7 @@ func (m *Matchmaker) RelayTyping(id uint64, typing bool) error {
 }
 
 // Skip tears down the current pair, notifies the partner with partner_left,
-// and re-queues the sender in the same topic.
+// and re-queues the sender in the single global queue.
 func (m *Matchmaker) Skip(id uint64) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -446,7 +625,6 @@ func (m *Matchmaker) Skip(id uint64) error {
 	if !ok {
 		return ErrNotPaired
 	}
-	topic := pair.Topic
 	msgs := pair.Msgs
 	partner := pair.other(id)
 	m.removePairLocked(pair)
@@ -458,7 +636,7 @@ func (m *Matchmaker) Skip(id uint64) error {
 	if m.isBannedLocked(p, time.Now()) {
 		return ErrShadowBanned
 	}
-	return m.findLocked(p, topic)
+	return m.findLocked(p)
 }
 
 // Report records a distinct-session report against the current partner.
@@ -758,10 +936,10 @@ func (m *Matchmaker) Countries() map[string]int {
 	return out
 }
 
-func (m *Matchmaker) QueueLen(topic string) int {
+func (m *Matchmaker) QueueLen() int {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return len(m.queues[topic])
+	return len(m.queue)
 }
 
 func (m *Matchmaker) RelayedMessages() uint64 { return m.relayed.Load() }

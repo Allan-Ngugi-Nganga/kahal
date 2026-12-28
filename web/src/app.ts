@@ -7,6 +7,7 @@ import {
   decryptMessage,
   type KeyPair,
 } from "../crypto";
+import type { VoiceApi, VoiceClip } from "./voice";
 import { initWorldMap, setWorldMapActive } from "./worldmap";
 
 type TopCountry = { code: string; good_pct: number; chats: number };
@@ -19,7 +20,7 @@ type Telemetry = {
   p99_ms: number;
 };
 type Config = { repo?: string; turnstile_site_key?: string };
-type ChatMsg = { me: boolean; text: string; ts: number };
+type ChatMsg = { me: boolean; text?: string; ts: number; voice?: VoiceClip };
 type PassportData = { countries: Record<string, number>; farthest: number; longestSec: number; total: number };
 type Notice = { kind: "searching" | "partner_left" | "status"; text?: string; messages?: number } | null;
 type Lang = "en" | "es" | "pt" | "fr" | "de" | "ja" | "ar" | "zh";
@@ -74,18 +75,14 @@ const livePill = $<HTMLElement>("live-pill");
 const earlyNote = $<HTMLElement>("early-note");
 const vibesOpen = $<HTMLButtonElement>("vibes-open");
 const STORE_KEY = "kahal.passport.v1";
-const TOPIC_KEY = "kahal.topic";
-const TOPICS = new Set(["", "late-night", "builders", "music", "tech", "vent"]);
 
 let cfg: Config = {};
 let ws: WebSocket | null = null;
 let wsOpen = false;
 let ended = false;
-let selectedTopic = "";
 let inChat = false;
 let paired = false;
 let searching = false;
-let lastTopic = "";
 let peerCountry = "XX";
 let distanceKm = 0;
 
@@ -100,14 +97,17 @@ let sendCounter = 0;
 let recvCounter = 0;
 let reportedThisPair = false;
 
+let voice: VoiceApi | null = null;
+
 let messages: ChatMsg[] = [];
+
 let notice: Notice = null;
 let partnerTyping = false;
 let typingSent = false;
 let typingTimer = 0;
 let confirmNextUntil = 0;
 let confirmSkipUntil = 0;
-let pendingFind: string | null = null;
+let pendingFind = false;
 let retry = 1200;
 let turnstileWidget: string | null = null;
 let tokenResolver: ((token: string) => void) | null = null;
@@ -212,12 +212,13 @@ function updateHeader(): void {
   }
   sealBtn.textContent = seal || t("chat.encrypted");
   updatePassportUI();
+  voice?.updateChip();
 }
 
 function setComposerEnabled(on: boolean): void {
   input.disabled = !on;
-  sendBtn.disabled = !on;
   skipBtn.style.visibility = on ? "visible" : "hidden";
+  voice?.setEnabled(on);
 }
 
 function updatePassportUI(): void {
@@ -296,10 +297,14 @@ function renderMessages(): void {
     const samePrev = prev !== null && prev.me === m.me;
     const row = document.createElement("div");
     row.className = `msg-row ${m.me ? "out" : "in"}${samePrev ? " same" : ""}`;
-    const bubble = document.createElement("div");
-    bubble.className = "bubble";
-    bubble.textContent = m.text;
-    row.appendChild(bubble);
+    if (m.voice) {
+      row.appendChild(voice!.makeBubble(m.voice));
+    } else {
+      const bubble = document.createElement("div");
+      bubble.className = "bubble";
+      bubble.textContent = m.text || "";
+      row.appendChild(bubble);
+    }
     if (!next || next.me !== m.me) {
       const ts = document.createElement("div");
       ts.className = "ts";
@@ -343,7 +348,7 @@ function renderMessages(): void {
         const find = document.createElement("button");
         find.type = "button";
         find.textContent = t("chat.find_next");
-        find.addEventListener("click", () => startFind(lastTopic));
+        find.addEventListener("click", () => startFind());
         const share = document.createElement("button");
         share.type = "button";
         share.textContent = t("chat.share_passport");
@@ -376,7 +381,7 @@ function renderMessages(): void {
         const find = document.createElement("button");
         find.type = "button";
         find.textContent = t("chat.find_next");
-        find.addEventListener("click", () => startFind(lastTopic));
+        find.addEventListener("click", () => startFind());
         const sep2 = document.createElement("span");
         sep2.className = "sep";
         sep2.textContent = "·";
@@ -422,6 +427,7 @@ function disableChat(): void {
 
 function startSearchState(): void {
   finishMatch();
+  voice?.reset();
   clearCrypto();
   reportedThisPair = false;
   reportBtn.disabled = true;
@@ -439,18 +445,16 @@ function startSearchState(): void {
   renderMessages();
 }
 
-function startFind(topic: string): void {
-  if (!TOPICS.has(topic)) topic = "";
-  lastTopic = topic;
+function startFind(): void {
   landing.hidden = true;
   document.body.classList.add("in-chat");
   chatView.hidden = false;
   inChat = true;
   startSearchState();
   if (wsOpen) {
-    wsSend({ type: "find", topic });
+    wsSend({ type: "find" });
   } else {
-    pendingFind = topic;
+    pendingFind = true;
     showToast(t("chat.connecting"));
   }
 }
@@ -464,6 +468,7 @@ function showPartnerLeft(messagesCount = 0): void {
   clearCrypto();
   setComposerEnabled(false);
   ratedThisPair = false;
+  voice?.reset();
   reportBtn.disabled = reportedThisPair;
   notice = { kind: "partner_left", messages: messagesCount };
   updateHeader();
@@ -472,6 +477,7 @@ function showPartnerLeft(messagesCount = 0): void {
 
 async function startMatch(msg: any): Promise<void> {
   finishMatch();
+  voice?.reset();
   clearCrypto();
   reportedThisPair = false;
   reportBtn.disabled = false;
@@ -484,7 +490,6 @@ async function startMatch(msg: any): Promise<void> {
   pairId = typeof msg.pair_id === "string" ? msg.pair_id : "";
   peerCountry = typeof msg.peer_country === "string" ? msg.peer_country.toUpperCase() : "XX";
   distanceKm = Number(msg.distance_km) || 0;
-  lastTopic = typeof msg.topic === "string" ? msg.topic : lastTopic;
   matchStart = Date.now();
   matchActive = true;
   recordMatch(peerCountry, distanceKm);
@@ -552,6 +557,7 @@ async function onMsgFrame(msg: any): Promise<void> {
     recvCounter = decoded.counter;
     partnerTyping = false;
     messages.push({ me: false, text: decoded.text, ts: Date.now() });
+    voice?.onTextReceived();
     if (messages.length > 250) messages = messages.slice(-250);
     renderMessages();
   } catch {
@@ -565,10 +571,6 @@ function handleFrame(msg: any): void {
       break;
     case "telemetry":
       if (msg.data) paintTelemetry(msg.data as Telemetry);
-      break;
-    case "topic_fallback":
-      notice = { kind: "status", text: t("chat.topic_fallback") };
-      renderMessages();
       break;
     case "matched":
       void startMatch(msg);
@@ -584,6 +586,14 @@ function handleFrame(msg: any): void {
         partnerTyping = Boolean(msg.typing);
         renderMessages();
       }
+      break;
+    case "voice_ready":
+    case "voice_ok":
+    case "voice_off":
+    case "vn_start":
+    case "vn_chunk":
+    case "vn_end":
+      voice?.handleFrame(msg);
       break;
     case "partner_left":
       showPartnerLeft(Number(msg.messages) || 0);
@@ -708,10 +718,9 @@ async function connectWS(): Promise<void> {
   ws.onopen = () => {
     wsOpen = true;
     retry = 1200;
-    if (pendingFind !== null) {
-      const topic = pendingFind;
-      pendingFind = null;
-      wsSend({ type: "find", topic });
+    if (pendingFind) {
+      pendingFind = false;
+      wsSend({ type: "find" });
     }
   };
   ws.onmessage = (ev) => {
@@ -723,6 +732,7 @@ async function connectWS(): Promise<void> {
     if (paired) {
       finishMatch();
       paired = false;
+      voice?.reset();
       clearCrypto();
       partnerTyping = false;
       setComposerEnabled(false);
@@ -746,14 +756,17 @@ async function sendMessage(): Promise<void> {
   }
   input.value = "";
   stopTyping();
+  voice?.syncComposer();
   try {
     sendCounter += 1;
     const frame = await encryptMessage(key, text, sendCounter);
     if (key !== sessionKey || !paired) return;
     if (!wsSend({ type: "msg", iv: frame.iv, data: frame.data })) return;
     messages.push({ me: true, text, ts: Date.now() });
+    voice?.onTextSent();
     if (messages.length > 250) messages = messages.slice(-250);
     renderMessages();
+    voice?.syncComposer();
   } catch {
     showToast(t("toast.encrypt_failed"));
   }
@@ -792,7 +805,7 @@ function doNext(): void {
     wsSend({ type: "skip" });
     startSearchState();
   } else {
-    startFind(lastTopic);
+    startFind();
   }
 }
 function askNext(): void {
@@ -1038,36 +1051,27 @@ function init(): void {
   resetLandingScroll();
   window.addEventListener("pageshow", resetLandingScroll);
   window.addEventListener("load", resetLandingScroll);
+  voice = (window as any).KahalVoice?.initVoice({
+    t,
+    toast: showToast,
+    wsSend,
+    render: renderMessages,
+    getMessages: () => messages,
+    addMessage: (m) => {
+      messages.push(m);
+      if (messages.length > 250) messages = messages.slice(-250);
+    },
+    state: () => ({ paired, sessionKey, pairId, ended }),
+  }) || null;
   applyI18n();
   initWorldMap($<SVGSVGElement>("worldmap"));
   initDialogs();
   initLanguageMenu();
   initIOSViewport();
 
-  let savedTopic = "";
-  try { savedTopic = localStorage.getItem(TOPIC_KEY) || ""; } catch { /* ignore */ }
-  if (!TOPICS.has(savedTopic)) savedTopic = "";
-  selectedTopic = savedTopic;
-  const chips = document.querySelectorAll<HTMLButtonElement>(".topic");
-  chips.forEach((chip) => {
-    const topic = chip.dataset.topic || "";
-    const active = topic === selectedTopic;
-    chip.classList.toggle("active", active);
-    chip.setAttribute("aria-pressed", String(active));
-    chip.addEventListener("click", () => {
-      if (!TOPICS.has(topic)) return;
-      selectedTopic = topic;
-      try { localStorage.setItem(TOPIC_KEY, topic); } catch { /* ignore */ }
-      chips.forEach((c) => {
-        const on = c === chip;
-        c.classList.toggle("active", on);
-        c.setAttribute("aria-pressed", String(on));
-      });
-    });
-  });
   $<HTMLButtonElement>("start").addEventListener("click", () => {
     landingNote("");
-    startFind(selectedTopic);
+    startFind();
   });
   $<HTMLButtonElement>("send-btn").addEventListener("click", () => void sendMessage());
   sendBtn.addEventListener("pointerdown", (ev) => { ev.preventDefault(); });
@@ -1077,7 +1081,10 @@ function init(): void {
   input.addEventListener("keydown", (ev) => {
     if (ev.key === "Enter" && !ev.shiftKey) { ev.preventDefault(); void sendMessage(); }
   });
-  input.addEventListener("input", noteTyping);
+  input.addEventListener("input", () => {
+    voice?.syncComposer();
+    noteTyping();
+  });
   skipBtn.addEventListener("click", askSkip);
   nextBtn.addEventListener("click", askNext);
   window.addEventListener("keydown", (ev) => {

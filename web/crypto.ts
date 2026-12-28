@@ -104,6 +104,34 @@ export async function encryptMessage(
   return { iv: toB64(iv), data: toB64(new Uint8Array(ct)) };
 }
 
+export async function encryptVoiceBytes(
+  key: CryptoKey,
+  data: Uint8Array,
+  iv: Uint8Array,
+  aad: Uint8Array,
+): Promise<Uint8Array> {
+  const ct = await crypto.subtle.encrypt(
+    { name: "AES-GCM", iv, additionalData: aad },
+    key,
+    data,
+  );
+  return new Uint8Array(ct);
+}
+
+export async function decryptVoiceBytes(
+  key: CryptoKey,
+  iv: Uint8Array,
+  data: Uint8Array,
+  aad: Uint8Array,
+): Promise<Uint8Array> {
+  const pt = await crypto.subtle.decrypt(
+    { name: "AES-GCM", iv, additionalData: aad },
+    key,
+    data,
+  );
+  return new Uint8Array(pt);
+}
+
 export async function decryptMessage(
   key: CryptoKey,
   ivB64: string,

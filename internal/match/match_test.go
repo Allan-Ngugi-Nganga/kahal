@@ -56,12 +56,12 @@ func (p *fakePeer) none(t *testing.T, wait time.Duration) {
 	}
 }
 
-func pair(t *testing.T, m *Matchmaker, a, b *fakePeer, topic string) {
+func pair(t *testing.T, m *Matchmaker, a, b *fakePeer) {
 	t.Helper()
-	if err := m.Find(a.id, topic); err != nil {
+	if err := m.Find(a.id); err != nil {
 		t.Fatal(err)
 	}
-	if err := m.Find(b.id, topic); err != nil {
+	if err := m.Find(b.id); err != nil {
 		t.Fatal(err)
 	}
 	if got := a.next(t, "matched"); got["pair_id"] == "" {
@@ -77,10 +77,10 @@ func TestPairingExchangesCountryAndDistance(t *testing.T) {
 	a, b := newFake(1, "KE", "sa"), newFake(2, "US", "sb")
 	m.Connect(a)
 	m.Connect(b)
-	if err := m.Find(a.id, ""); err != nil {
+	if err := m.Find(a.id); err != nil {
 		t.Fatal(err)
 	}
-	if err := m.Find(b.id, ""); err != nil {
+	if err := m.Find(b.id); err != nil {
 		t.Fatal(err)
 	}
 	am := a.next(t, "matched")
@@ -99,68 +99,37 @@ func TestPairingExchangesCountryAndDistance(t *testing.T) {
 	}
 }
 
-func TestTopicQueuesDoNotCross(t *testing.T) {
+func TestSingleGlobalQueueIgnoresTopic(t *testing.T) {
 	m := New()
-	m.SetFallbackAfter(5 * time.Second)
 	a, b := newFake(1, "KE", "sa"), newFake(2, "DE", "sb")
 	m.Connect(a)
 	m.Connect(b)
-	if err := m.Find(a.id, "music"); err != nil {
+	// Old clients may still include a topic, but the server uses one queue.
+	if err := m.Find(a.id); err != nil {
 		t.Fatal(err)
 	}
-	if err := m.Find(b.id, "tech"); err != nil {
+	if err := m.Find(b.id); err != nil {
 		t.Fatal(err)
 	}
-	a.none(t, 20*time.Millisecond)
-	b.none(t, 20*time.Millisecond)
-	if m.ActivePairs() != 0 {
-		t.Fatal("different topics paired")
+	am, bm := a.next(t, "matched"), b.next(t, "matched")
+	if _, has := am["topic"]; has {
+		t.Fatalf("matched frame still has a topic: %v", am)
 	}
-	if err := m.Find(3, "music"); !errors.Is(err, ErrNotConnected) {
+	if am["pair_id"] == "" || am["pair_id"] != bm["pair_id"] || m.ActivePairs() != 1 {
+		t.Fatalf("global queue did not pair: %v / %v", am, bm)
+	}
+	if err := m.Find(3); !errors.Is(err, ErrNotConnected) {
 		t.Fatalf("unknown peer error = %v", err)
 	}
 }
 
-func TestTopicFallsBackToGlobalAfterDelay(t *testing.T) {
-	m := New()
-	m.SetFallbackAfter(30 * time.Millisecond)
-	a, b := newFake(1, "KE", "sa"), newFake(2, "US", "sb")
-	m.Connect(a)
-	m.Connect(b)
-	if err := m.Find(a.id, "music"); err != nil {
-		t.Fatal(err)
-	}
-	if err := m.Find(b.id, ""); err != nil {
-		t.Fatal(err)
-	}
-	fb := a.next(t, "topic_fallback")
-	if fb["topic"] != "music" {
-		t.Fatalf("fallback = %v", fb)
-	}
-	am := a.next(t, "matched")
-	bm := b.next(t, "matched")
-	if am["topic"] != "" || bm["topic"] != "" {
-		t.Fatalf("fallback match should be global: %v / %v", am, bm)
-	}
-}
-
-func TestTopicMatchStaysInTopic(t *testing.T) {
-	m := New()
-	m.SetFallbackAfter(5 * time.Second)
-	a, b := newFake(1, "KE", "sa"), newFake(2, "US", "sb")
-	m.Connect(a)
-	m.Connect(b)
-	pair(t, m, a, b, "builders")
-}
-
 func TestSkipNotifiesPartnerAndRequeuesSender(t *testing.T) {
 	m := New()
-	m.SetFallbackAfter(5 * time.Second)
 	a, b, c := newFake(1, "KE", "sa"), newFake(2, "US", "sb"), newFake(3, "DE", "sc")
 	m.Connect(a)
 	m.Connect(b)
 	m.Connect(c)
-	pair(t, m, a, b, "vent")
+	pair(t, m, a, b)
 	if err := m.Skip(a.id); err != nil {
 		t.Fatal(err)
 	}
@@ -168,10 +137,10 @@ func TestSkipNotifiesPartnerAndRequeuesSender(t *testing.T) {
 	if m.ActivePairs() != 0 {
 		t.Fatal("pair should be gone")
 	}
-	if m.QueueLen("vent") != 1 {
-		t.Fatalf("sender not requeued: %d", m.QueueLen("vent"))
+	if m.QueueLen() != 1 {
+		t.Fatalf("sender not requeued: %d", m.QueueLen())
 	}
-	if err := m.Find(c.id, "vent"); err != nil {
+	if err := m.Find(c.id); err != nil {
 		t.Fatal(err)
 	}
 	if got := a.next(t, "matched"); got["peer_country"] != "DE" {
@@ -185,16 +154,16 @@ func TestDisconnectNotifiesPartner(t *testing.T) {
 	a, b := newFake(1, "KE", "sa"), newFake(2, "US", "sb")
 	m.Connect(a)
 	m.Connect(b)
-	pair(t, m, a, b, "")
+	pair(t, m, a, b)
 	m.Disconnect(a.id)
 	b.next(t, "partner_left")
 	if m.Online() != 1 || m.ActivePairs() != 0 {
 		t.Fatalf("stats online=%d pairs=%d", m.Online(), m.ActivePairs())
 	}
-	if err := m.Find(b.id, ""); err != nil {
+	if err := m.Find(b.id); err != nil {
 		t.Fatal(err)
 	}
-	if m.QueueLen("") != 1 {
+	if m.QueueLen() != 1 {
 		t.Fatal("partner should be able to queue again")
 	}
 }
@@ -207,7 +176,7 @@ func TestReportRequiresThreeDistinctReporterSessions(t *testing.T) {
 		m.Connect(p)
 	}
 	// The same reporter three times is still one distinct report.
-	pair(t, m, a, b, "")
+	pair(t, m, a, b)
 	for i := 0; i < 3; i++ {
 		if err := m.Report(b.id); err != nil {
 			t.Fatal(err)
@@ -219,13 +188,13 @@ func TestReportRequiresThreeDistinctReporterSessions(t *testing.T) {
 	}
 	m.Disconnect(b.id)
 	// Distinct reporters r2 and r3 reach three distinct sessions.
-	pair(t, m, a, c, "")
+	pair(t, m, a, c)
 	if err := m.Report(c.id); err != nil {
 		t.Fatal(err)
 	}
 	c.next(t, "reported")
 	m.Disconnect(c.id)
-	pair(t, m, a, d, "")
+	pair(t, m, a, d)
 	if err := m.Report(d.id); err != nil {
 		t.Fatal(err)
 	}
@@ -233,7 +202,7 @@ func TestReportRequiresThreeDistinctReporterSessions(t *testing.T) {
 	if !m.IsBanned("target") {
 		t.Fatal("target should be banned after 3 distinct reporter sessions")
 	}
-	if err := m.Find(a.id, ""); !errors.Is(err, ErrShadowBanned) {
+	if err := m.Find(a.id); !errors.Is(err, ErrShadowBanned) {
 		t.Fatalf("Find after ban = %v", err)
 	}
 	if err := m.Skip(a.id); !errors.Is(err, ErrShadowBanned) {
@@ -251,7 +220,7 @@ func TestRelayOpaqueAndEnforcesLimits(t *testing.T) {
 	if err := m.RelayMsg(a.id, "AAAAAAAAAAAAAAAA", "AAAA"); !errors.Is(err, ErrNotPaired) {
 		t.Fatalf("unpaired relay = %v", err)
 	}
-	pair(t, m, a, b, "")
+	pair(t, m, a, b)
 	iv := base64.StdEncoding.EncodeToString([]byte("0123456789ab"))
 	ct := base64.StdEncoding.EncodeToString([]byte("opaque-ciphertext"))
 	if err := m.RelayMsg(a.id, iv, ct); err != nil {
@@ -288,14 +257,9 @@ func TestRelayOpaqueAndEnforcesLimits(t *testing.T) {
 	}
 }
 
-func TestInvalidTopicAndUnknownPeer(t *testing.T) {
+func TestUnknownPeer(t *testing.T) {
 	m := New()
-	a := newFake(1, "KE", "sa")
-	m.Connect(a)
-	if err := m.Find(a.id, "javascript"); !errors.Is(err, ErrInvalidTopic) {
-		t.Fatalf("bad topic = %v", err)
-	}
-	if err := m.Find(999, ""); !errors.Is(err, ErrNotConnected) {
+	if err := m.Find(999); !errors.Is(err, ErrNotConnected) {
 		t.Fatalf("unknown peer = %v", err)
 	}
 }
@@ -305,7 +269,7 @@ func TestRatingRequiresSixMessagesAndOnce(t *testing.T) {
 	a, b := newFake(1, "KE", "sa"), newFake(2, "US", "sb")
 	m.Connect(a)
 	m.Connect(b)
-	pair(t, m, a, b, "")
+	pair(t, m, a, b)
 	if err := m.Rate(a.id, true); !errors.Is(err, ErrNotFinished) {
 		t.Fatalf("rating active pair = %v", err)
 	}
@@ -333,7 +297,7 @@ func TestRatingRequiresSixMessagesAndOnce(t *testing.T) {
 	c, d := newFake(3, "KE", "sc"), newFake(4, "US", "sd")
 	m.Connect(c)
 	m.Connect(d)
-	pair(t, m, c, d, "")
+	pair(t, m, c, d)
 	for i := 0; i < 6; i++ {
 		if err := m.RelayMsg(c.id, iv, ct); err != nil {
 			t.Fatal(err)
@@ -372,10 +336,10 @@ func TestTopCountriesThresholdOrderingAndConcurrency(t *testing.T) {
 		for i, rid := range reporterIDs {
 			r := newFake(rid, "US", "r"+formatID(rid))
 			m.Connect(r)
-			if err := m.Find(target.id, ""); err != nil {
+			if err := m.Find(target.id); err != nil {
 				t.Fatal(err)
 			}
-			if err := m.Find(r.id, ""); err != nil {
+			if err := m.Find(r.id); err != nil {
 				t.Fatal(err)
 			}
 			// target leaves first; reporter is the remaining peer.
@@ -466,8 +430,8 @@ func BenchmarkPairRelay(b *testing.B) {
 	a, c := &benchPeer{id: 1, country: "KE", session: "a"}, &benchPeer{id: 2, country: "US", session: "b"}
 	m.Connect(a)
 	m.Connect(c)
-	_ = m.Find(1, "")
-	_ = m.Find(2, "")
+	_ = m.Find(1)
+	_ = m.Find(2)
 	iv := base64.StdEncoding.EncodeToString([]byte("0123456789ab"))
 	ct := base64.StdEncoding.EncodeToString([]byte("0123456789abcdef0123456789abcdef"))
 	b.ReportAllocs()
@@ -482,7 +446,7 @@ func TestReportAfterPartnerLeftAndCleanup(t *testing.T) {
 	a, b := newFake(1, "KE", "target-after-left"), newFake(2, "US", "reporter-after-left")
 	m.Connect(a)
 	m.Connect(b)
-	pair(t, m, a, b, "")
+	pair(t, m, a, b)
 	m.Disconnect(b.id)
 	a.next(t, "partner_left")
 	if err := m.Report(a.id); err != nil {
@@ -495,5 +459,209 @@ func TestReportAfterPartnerLeftAndCleanup(t *testing.T) {
 	m.cleanupReports(time.Now().Add(2 * time.Hour))
 	if len(m.reports) != 0 || len(m.banUntil) != 0 {
 		t.Fatalf("cleanup left reports=%d bans=%d", len(m.reports), len(m.banUntil))
+	}
+}
+
+func sendText(t *testing.T, m *Matchmaker, from, to *fakePeer) {
+	t.Helper()
+	iv := base64.StdEncoding.EncodeToString([]byte("0123456789ab"))
+	ct := base64.StdEncoding.EncodeToString([]byte("cipher"))
+	if err := m.RelayMsg(from.id, iv, ct); err != nil {
+		t.Fatal(err)
+	}
+	to.next(t, "msg")
+}
+
+func voicePair(t *testing.T) (*Matchmaker, *fakePeer, *fakePeer, *Pair) {
+	t.Helper()
+	m := New()
+	a, b := newFake(1, "KE", "va"), newFake(2, "US", "vb")
+	m.Connect(a)
+	m.Connect(b)
+	pair(t, m, a, b)
+	for i := 0; i < 3; i++ {
+		sendText(t, m, a, b)
+		sendText(t, m, b, a)
+	}
+	return m, a, b, m.pairByPeer[a.id]
+}
+
+func TestVoiceConsentRequiresBothAndThreeTexts(t *testing.T) {
+	m := New()
+	a, b := newFake(1, "KE", "va"), newFake(2, "US", "vb")
+	m.Connect(a)
+	m.Connect(b)
+	pair(t, m, a, b)
+	if err := m.VoiceOK(a.id); !errors.Is(err, ErrVoiceNotReady) {
+		t.Fatalf("early voice_ok = %v", err)
+	}
+	for i := 0; i < 2; i++ {
+		sendText(t, m, a, b)
+		sendText(t, m, b, a)
+	}
+	if err := m.VoiceOK(a.id); !errors.Is(err, ErrVoiceNotReady) {
+		t.Fatalf("voice_ok at 2 messages = %v", err)
+	}
+	sendText(t, m, a, b)
+	sendText(t, m, b, a)
+	p := m.pairByPeer[a.id]
+	if !p.voiceReadySent {
+		t.Fatal("voice_ready should have been announced at 3+3 text messages")
+	}
+	if err := m.VoiceOK(a.id); err != nil {
+		t.Fatal(err)
+	}
+	if p.VoiceEnabled {
+		t.Fatal("voice enabled after only one consent")
+	}
+	am, bm := a.next(t, "voice_ok"), b.next(t, "voice_ok")
+	if am["enabled"] != false || am["you"] != true || am["peer"] != false {
+		t.Fatalf("A first consent = %v", am)
+	}
+	if bm["enabled"] != false || bm["you"] != false || bm["peer"] != true {
+		t.Fatalf("B first consent = %v", bm)
+	}
+	if err := m.VoiceOK(b.id); err != nil {
+		t.Fatal(err)
+	}
+	am, bm = a.next(t, "voice_ok"), b.next(t, "voice_ok")
+	if am["enabled"] != true || bm["enabled"] != true || !p.VoiceEnabled {
+		t.Fatalf("voice not enabled after both consent: %v / %v", am, bm)
+	}
+	if err := m.VoiceOff(a.id); err != nil {
+		t.Fatal(err)
+	}
+	a.next(t, "voice_off")
+	b.next(t, "voice_off")
+	if p.VoiceEnabled || p.VoiceA || p.VoiceB {
+		t.Fatal("voice_off did not reset pair state")
+	}
+}
+
+func TestVoiceNoteValidationAndRelay(t *testing.T) {
+	m, a, b, p := voicePair(t)
+	if err := m.VoiceOK(a.id); err != nil {
+		t.Fatal(err)
+	}
+	a.next(t, "voice_ok")
+	b.next(t, "voice_ok")
+	if err := m.VoiceOK(b.id); err != nil {
+		t.Fatal(err)
+	}
+	a.next(t, "voice_ok")
+	b.next(t, "voice_ok")
+	iv := base64.StdEncoding.EncodeToString([]byte("0123456789ab"))
+	id := "0123456789abcdef"
+	if err := m.VoiceStart(a.id, id, "audio/webm;codecs=opus", 31001, 12, iv); !errors.Is(err, ErrVoiceInvalid) {
+		t.Fatalf("31st second accepted: %v", err)
+	}
+	if err := m.VoiceStart(a.id, id, "audio/webm;codecs=opus", 1000, 13, iv); !errors.Is(err, ErrVoiceInvalid) {
+		t.Fatalf("13 chunks accepted: %v", err)
+	}
+	if err := m.VoiceStart(a.id, id, "text/plain", 1000, 1, iv); !errors.Is(err, ErrVoiceInvalid) {
+		t.Fatalf("bad mime accepted: %v", err)
+	}
+	if err := m.VoiceStart(a.id, id, "audio/webm;codecs=opus", 1000, 1, iv); err != nil {
+		t.Fatal(err)
+	}
+	if got := b.next(t, "vn_start"); got["id"] != id || got["dur_ms"] != float64(1000) {
+		t.Fatalf("vn_start relay = %v", got)
+	}
+	if err := m.VoiceStart(a.id, "1111111111111111", "audio/webm;codecs=opus", 1000, 1, iv); !errors.Is(err, ErrVoiceBusy) {
+		t.Fatalf("busy = %v", err)
+	}
+	chunk := base64.StdEncoding.EncodeToString([]byte("opaque-audio"))
+	if err := m.VoiceChunk(a.id, id, 0, chunk); err != nil {
+		t.Fatal(err)
+	}
+	if got := b.next(t, "vn_chunk"); got["seq"] != float64(0) || got["data"] != chunk {
+		t.Fatalf("vn_chunk relay = %v", got)
+	}
+	if err := m.VoiceChunk(a.id, id, 1, chunk); !errors.Is(err, ErrVoiceInvalid) {
+		t.Fatalf("13th chunk accepted: %v", err)
+	}
+	if err := m.VoiceEnd(a.id, id); err != nil {
+		t.Fatal(err)
+	}
+	b.next(t, "vn_end")
+	if err := m.VoiceEnd(a.id, id); !errors.Is(err, ErrVoiceInvalid) {
+		t.Fatalf("duplicate vn_end = %v", err)
+	}
+	// Rate: one note per sender per 10 seconds.
+	if err := m.VoiceStart(a.id, "2222222222222222", "audio/webm;codecs=opus", 1000, 1, iv); !errors.Is(err, ErrVoiceRate) {
+		t.Fatalf("second note immediately = %v", err)
+	}
+	p.VoiceLastA = time.Now().Add(-11 * time.Second)
+	p.VoiceLastB = time.Now().Add(-11 * time.Second)
+	if err := m.VoiceStart(a.id, "2222222222222222", "audio/webm;codecs=opus", 1000, 1, iv); err != nil {
+		t.Fatal(err)
+	}
+	b.next(t, "vn_start")
+	if err := m.VoiceEnd(a.id, "2222222222222222"); err != nil {
+		t.Fatal(err)
+	}
+	b.next(t, "vn_end")
+	// Total bytes per note > 80 KiB rejected even with <= 12 chunks.
+	p.VoiceLastA = time.Now().Add(-11 * time.Second)
+	p.VoiceLastB = time.Now().Add(-11 * time.Second)
+	bigID := "3333333333333333"
+	if err := m.VoiceStart(a.id, bigID, "audio/webm;codecs=opus", 1000, 12, iv); err != nil {
+		t.Fatal(err)
+	}
+	b.next(t, "vn_start")
+	big := base64.StdEncoding.EncodeToString(make([]byte, 7000))
+	var lastErr error
+	for seq := 0; seq < 12; seq++ {
+		lastErr = m.VoiceChunk(a.id, bigID, seq, big)
+		if lastErr != nil {
+			break
+		}
+		b.next(t, "vn_chunk")
+	}
+	if !errors.Is(lastErr, ErrVoiceTooLarge) {
+		t.Fatalf("81 KB note = %v", lastErr)
+	}
+	_ = m.VoiceOff(a.id)
+	a.next(t, "voice_off")
+	b.next(t, "voice_off")
+	if err := m.VoiceStart(a.id, "4444444444444444", "audio/webm;codecs=opus", 1000, 1, iv); !errors.Is(err, ErrVoiceDisabled) {
+		t.Fatalf("voice disabled start = %v", err)
+	}
+}
+
+func TestVoicePairNoteLimit(t *testing.T) {
+	m, a, b, p := voicePair(t)
+	if err := m.VoiceOK(a.id); err != nil {
+		t.Fatal(err)
+	}
+	a.next(t, "voice_ok")
+	b.next(t, "voice_ok")
+	if err := m.VoiceOK(b.id); err != nil {
+		t.Fatal(err)
+	}
+	a.next(t, "voice_ok")
+	b.next(t, "voice_ok")
+	iv := base64.StdEncoding.EncodeToString([]byte("0123456789ab"))
+	for i := 0; i < MaxVoiceNotesPair; i++ {
+		id := formatID(uint64(i))
+		p.VoiceLastA = time.Now().Add(-11 * time.Second)
+		p.VoiceLastB = time.Now().Add(-11 * time.Second)
+		if err := m.VoiceStart(a.id, id, "audio/mp4", 500, 1, iv); err != nil {
+			t.Fatalf("note %d: %v", i, err)
+		}
+		b.next(t, "vn_start")
+		if err := m.VoiceChunk(a.id, id, 0, "AAAA"); err != nil {
+			t.Fatal(err)
+		}
+		b.next(t, "vn_chunk")
+		if err := m.VoiceEnd(a.id, id); err != nil {
+			t.Fatal(err)
+		}
+		b.next(t, "vn_end")
+	}
+	p.VoiceLastA = time.Now().Add(-11 * time.Second)
+	p.VoiceLastB = time.Now().Add(-11 * time.Second)
+	if err := m.VoiceStart(a.id, "ffffffffffffffff", "audio/mp4", 500, 1, iv); !errors.Is(err, ErrVoiceLimit) {
+		t.Fatalf("21st note = %v", err)
 	}
 }

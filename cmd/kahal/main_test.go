@@ -41,11 +41,11 @@ func TestSecurityHeadersOnEveryResponse(t *testing.T) {
 		t.Fatalf("status = %d", rec.Code)
 	}
 	want := map[string]string{
-		"Content-Security-Policy":    "default-src 'none'; script-src 'self' https://challenges.cloudflare.com; frame-src https://challenges.cloudflare.com; connect-src 'self' https://challenges.cloudflare.com; style-src 'self'; img-src 'self' data: blob:; font-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+		"Content-Security-Policy":    "default-src 'none'; script-src 'self' https://challenges.cloudflare.com; frame-src https://challenges.cloudflare.com; connect-src 'self' https://challenges.cloudflare.com; style-src 'self'; img-src 'self' data: blob:; font-src 'self'; media-src 'self' blob:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
 		"Strict-Transport-Security":  "max-age=31536000; includeSubDomains",
 		"X-Content-Type-Options":     "nosniff",
 		"Referrer-Policy":            "no-referrer",
-		"Permissions-Policy":         "camera=(), microphone=(), geolocation=(), payment=()",
+		"Permissions-Policy":         "camera=(), microphone=(self), geolocation=(), payment=()",
 		"Cross-Origin-Opener-Policy": "same-origin",
 	}
 	for key, value := range want {

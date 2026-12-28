@@ -32,6 +32,8 @@ const (
 	frameRate            = 5.0
 	frameBurst           = 10.0
 	frameDropDisconnect  = 50
+	chunkRate            = 15.0
+	chunkBurst           = 15.0
 	findSkipLimit        = 20
 	findSkipWindow       = time.Minute
 	defaultMaxConn       = 5000
@@ -107,6 +109,8 @@ type client struct {
 	frameTokens  float64
 	frameLast    time.Time
 	frameDrops   int
+	chunkTokens  float64
+	chunkLast    time.Time
 }
 
 func (c *client) touch() {
@@ -133,6 +137,27 @@ func (c *client) allowFrame(now time.Time) (allowed, disconnect bool) {
 	}
 	c.frameDrops++
 	return false, c.frameDrops >= frameDropDisconnect
+}
+
+// allowChunk applies the voice-note chunk bucket (15 chunks/sec, burst 15),
+// separate from the normal text/control frame bucket.
+func (c *client) allowChunk(now time.Time) bool {
+	if c.chunkLast.IsZero() {
+		c.chunkLast = now
+		c.chunkTokens = chunkBurst
+	}
+	if elapsed := now.Sub(c.chunkLast).Seconds(); elapsed > 0 {
+		c.chunkTokens += elapsed * chunkRate
+		if c.chunkTokens > chunkBurst {
+			c.chunkTokens = chunkBurst
+		}
+		c.chunkLast = now
+	}
+	if c.chunkTokens >= 1 {
+		c.chunkTokens--
+		return true
+	}
+	return false
 }
 
 func NewServer(m *match.Matchmaker, g *guard.Guard, workers int) *Server {
@@ -570,32 +595,35 @@ func (s *Server) handleReady(c *client, closeOnTimeout bool) {
 	if c.closed.Load() {
 		return
 	}
-	_ = c.conn.SetReadDeadline(time.Now().Add(500 * time.Millisecond))
-	data, op, err := wsutil.ReadClientData(clientRW{c: c})
-	if err != nil {
-		if ne, ok := err.(net.Error); ok && ne.Timeout() {
-			if closeOnTimeout {
-				s.removeClient(c, false)
+	for {
+		_ = c.conn.SetReadDeadline(time.Now().Add(500 * time.Millisecond))
+		data, op, err := wsutil.ReadClientData(clientRW{c: c})
+		if err != nil {
+			if ne, ok := err.(net.Error); ok && ne.Timeout() {
+				if closeOnTimeout {
+					s.removeClient(c, false)
+				}
+				return
 			}
+			s.removeClient(c, false)
 			return
 		}
-		s.removeClient(c, false)
-		return
-	}
-	if op == ws.OpClose {
-		s.removeClient(c, true)
-		return
-	}
-	if op == ws.OpText || op == ws.OpBinary {
-		allowed, disconnect := c.allowFrame(time.Now())
-		if disconnect {
+		if op == ws.OpClose {
 			s.removeClient(c, true)
 			return
 		}
-		if !allowed {
+		if op == ws.OpText || op == ws.OpBinary {
+			s.handleMessage(c, data)
+		}
+		if c.closed.Load() {
 			return
 		}
-		s.handleMessage(c, data)
+		// A burst of small frames (for example a voice-note chunk batch) may
+		// arrive in one TCP read and sit in bufio. Drain it before returning
+		// to epoll, which would otherwise never report already-buffered bytes.
+		if c.br == nil || c.br.Buffered() == 0 {
+			return
+		}
 	}
 }
 
@@ -610,9 +638,29 @@ func (s *Server) handleMessage(c *client, raw []byte) {
 		CT         string          `json:"ct"`
 		Typing     bool            `json:"typing"`
 		Good       bool            `json:"good"`
+		ID         string          `json:"id"`
+		Mime       string          `json:"mime"`
+		DurMS      int             `json:"dur_ms"`
+		Chunks     int             `json:"chunks"`
+		Seq        int             `json:"seq"`
 	}
 	if err := json.Unmarshal(raw, &in); err != nil {
 		return
+	}
+	now := time.Now()
+	if in.Type == "vn_chunk" {
+		if !c.allowChunk(now) {
+			return
+		}
+	} else {
+		allowed, disconnect := c.allowFrame(now)
+		if disconnect {
+			s.removeClient(c, true)
+			return
+		}
+		if !allowed {
+			return
+		}
 	}
 	var err error
 	switch in.Type {
@@ -620,7 +668,7 @@ func (s *Server) handleMessage(c *client, raw []byte) {
 		if !s.allowFindSkip(c.sessionKey, time.Now()) {
 			return
 		}
-		err = s.match.Find(c.id, in.Topic)
+		err = s.match.Find(c.id)
 	case "key":
 		err = s.match.RelayKey(c.id, in.Key)
 	case "msg":
@@ -643,6 +691,16 @@ func (s *Server) handleMessage(c *client, raw []byte) {
 		err = s.match.Report(c.id)
 	case "rate":
 		err = s.match.Rate(c.id, in.Good)
+	case "voice_ok":
+		err = s.match.VoiceOK(c.id)
+	case "voice_off":
+		err = s.match.VoiceOff(c.id)
+	case "vn_start":
+		err = s.match.VoiceStart(c.id, in.ID, in.Mime, in.DurMS, in.Chunks, in.IV)
+	case "vn_chunk":
+		err = s.match.VoiceChunk(c.id, in.ID, in.Seq, in.Data)
+	case "vn_end":
+		err = s.match.VoiceEnd(c.id, in.ID)
 	default:
 		return
 	}
@@ -658,8 +716,6 @@ func (s *Server) sendError(c *client, err error) {
 		msg = "Matching is temporarily unavailable. Try again later."
 	case errors.Is(err, match.ErrNotPaired):
 		msg = "You are not in a chat."
-	case errors.Is(err, match.ErrInvalidTopic):
-		msg = "Unknown topic."
 	case errors.Is(err, match.ErrFrameTooLarge):
 		msg = "Frame is too large."
 	case errors.Is(err, match.ErrBadFrame):
@@ -670,6 +726,20 @@ func (s *Server) sendError(c *client, err error) {
 		msg = "Already rated this chat."
 	case errors.Is(err, match.ErrNotFinished):
 		msg = "No finished chat to rate."
+	case errors.Is(err, match.ErrVoiceNotReady):
+		msg = "Send a few more messages before using voice."
+	case errors.Is(err, match.ErrVoiceDisabled):
+		msg = "Voice is not enabled for this chat."
+	case errors.Is(err, match.ErrVoiceRate):
+		msg = "Wait a few seconds before recording again."
+	case errors.Is(err, match.ErrVoiceLimit):
+		msg = "This chat has reached its voice note limit."
+	case errors.Is(err, match.ErrVoiceBusy):
+		msg = "A voice note is already being sent."
+	case errors.Is(err, match.ErrVoiceInvalid):
+		msg = "Invalid voice note."
+	case errors.Is(err, match.ErrVoiceTooLarge):
+		msg = "Voice note is too large."
 	}
 	s.sendJSON(c, map[string]any{"type": "error", "message": msg})
 }
