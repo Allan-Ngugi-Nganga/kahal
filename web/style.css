@@ -16,7 +16,7 @@ button{cursor:pointer}
 a{color:var(--out)}
 .app{position:relative;min-height:100dvh;background:var(--bg);overflow:hidden}
 .landing{position:relative;display:flex;align-items:center;justify-content:center;min-height:100dvh;padding:40px 22px 24px;text-align:center;overflow:hidden}
-.worldmap{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:0;display:block}
+.worldmap{position:fixed;inset:0;width:100vw;height:100vh;pointer-events:none;z-index:0;display:block}
 .landing-inner{position:relative;z-index:1;display:flex;flex-direction:column;align-items:center;width:100%}
 .wordmark{font-size:20px;font-weight:800;letter-spacing:-.03em;color:var(--text);margin-bottom:18px}
 .landing h1{font-size:clamp(28px,7vw,36px);line-height:1.08;letter-spacing:-.04em;margin:0 0 10px;font-weight:800}

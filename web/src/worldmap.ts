@@ -36,8 +36,10 @@ function build(): void {
 
 function resize(): void {
   if (!canvas || !ctx) return;
+  const w = canvas.clientWidth || window.innerWidth;
+  const h = canvas.clientHeight || window.innerHeight;
+  if (w <= 0 || h <= 0) return;
   dpr = Math.min(window.devicePixelRatio || 1, 2);
-  const w = canvas.clientWidth || window.innerWidth, h = canvas.clientHeight || window.innerHeight;
   canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr);
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   mapW = Math.min(w * 0.96, h * 1.85); mapH = mapW / 2;
@@ -47,7 +49,8 @@ function resize(): void {
 }
 
 function draw(now: number): void {
-  if (!canvas || !ctx || !off || document.hidden || canvas.offsetParent === null) return;
+  if (!canvas || !ctx || !off || !canvas.clientWidth || !canvas.clientHeight) return;
+  if (off.width <= 0 || off.height <= 0) return;
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.clearRect(0, 0, canvas.width, canvas.height);
   ctx.drawImage(off, 0, 0);
@@ -71,9 +74,17 @@ export function initWorldMap(el: HTMLCanvasElement): void {
   canvas = el; ctx = el.getContext("2d"); if (!ctx) return;
   resize();
   window.addEventListener("resize", resize);
+  window.addEventListener("orientationchange", resize);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) { resize(); draw(performance.now()); } });
   matchMedia("(prefers-color-scheme: dark)").addEventListener?.("change", resize);
   let last = 0;
-  const tick = (t: number) => { if (t - last > 90) { draw(t); last = t; } requestAnimationFrame(tick); };
+  const tick = (t: number) => {
+    if (!document.hidden && t - last > 90) {
+      try { draw(t); } catch { /* keep the animation loop alive */ }
+      last = t;
+    }
+    requestAnimationFrame(tick);
+  };
   requestAnimationFrame(tick);
 }
 
