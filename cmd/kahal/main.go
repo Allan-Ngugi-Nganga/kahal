@@ -30,7 +30,7 @@ import (
 	"github.com/Allan-Ngugi-Nganga/kahal/web"
 )
 
-var version = "0.3.2"
+var version = "0.3.3"
 
 const repoURL = "https://github.com/Allan-Ngugi-Nganga/kahal"
 
@@ -156,6 +156,7 @@ func main() {
 	public.HandleFunc("/static/app.js", asset("app.js", "application/javascript; charset=utf-8"))
 	public.HandleFunc("/static/i18n.js", asset("static/i18n.js", "application/javascript; charset=utf-8"))
 	public.HandleFunc("/static/earth.webp", asset("static/earth.webp", "image/webp"))
+	public.HandleFunc("/static/inter.woff2", asset("static/inter.woff2", "font/woff2"))
 	public.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		if ended.Load() {
 			servePostmortem(w, pm, postmortemData{

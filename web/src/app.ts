@@ -798,11 +798,11 @@ async function sharePassport(): Promise<void> {
     ctx.fillStyle = card; roundedRect(ctx, 60, 60, 1080, 510, 36); ctx.fill();
     ctx.strokeStyle = border; ctx.lineWidth = 2; ctx.stroke();
     ctx.fillStyle = fg;
-    ctx.font = "800 74px -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif";
+    ctx.font = "800 74px Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif";
     ctx.fillText("kahal.", 110, 170);
-    ctx.font = "700 42px -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif";
+    ctx.font = "700 42px Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif";
     ctx.fillText(t("passport.my_passport"), 110, 245);
-    ctx.font = "600 30px -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif";
+    ctx.font = "600 30px Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif";
     const stats: [string, string][] = [
       [t("passport.strangers_met"), String(passport.total)],
       [t("passport.countries"), String(Object.keys(passport.countries).length)],
@@ -811,14 +811,14 @@ async function sharePassport(): Promise<void> {
     ];
     stats.forEach(([label, value], i) => {
       const x = 110 + i * 250;
-      ctx.fillStyle = fg; ctx.font = "800 58px -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif";
+      ctx.fillStyle = fg; ctx.font = "800 58px Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif";
       ctx.fillText(value, x, 355);
-      ctx.fillStyle = muted; ctx.font = "600 22px -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif";
+      ctx.fillStyle = muted; ctx.font = "600 22px Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif";
       ctx.fillText(label, x, 392);
     });
-    ctx.fillStyle = blue; ctx.font = "700 28px -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif";
+    ctx.fillStyle = blue; ctx.font = "700 28px Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif";
     ctx.fillText("kahal.space", 110, 500);
-    ctx.fillStyle = muted; ctx.font = "600 24px -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif";
+    ctx.fillStyle = muted; ctx.font = "600 24px Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif";
     ctx.fillText(t("passport.card_tagline"), 315, 500);
     const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/png"));
     if (!blob) return;
