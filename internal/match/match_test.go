@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"sync"
 	"testing"
 	"time"
 )
@@ -297,6 +298,139 @@ func TestInvalidTopicAndUnknownPeer(t *testing.T) {
 	if err := m.Find(999, ""); !errors.Is(err, ErrNotConnected) {
 		t.Fatalf("unknown peer = %v", err)
 	}
+}
+
+func TestRatingRequiresSixMessagesAndOnce(t *testing.T) {
+	m := New()
+	a, b := newFake(1, "KE", "sa"), newFake(2, "US", "sb")
+	m.Connect(a)
+	m.Connect(b)
+	pair(t, m, a, b, "")
+	if err := m.Rate(a.id, true); !errors.Is(err, ErrNotFinished) {
+		t.Fatalf("rating active pair = %v", err)
+	}
+	iv := base64.StdEncoding.EncodeToString([]byte("0123456789ab"))
+	ct := base64.StdEncoding.EncodeToString([]byte("cipher"))
+	for i := 0; i < 5; i++ {
+		if err := m.RelayMsg(a.id, iv, ct); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := m.Skip(a.id); err != nil {
+		t.Fatal(err)
+	}
+	pl := b.next(t, "partner_left")
+	if pl["messages"] != float64(5) {
+		t.Fatalf("partner_left messages = %v", pl["messages"])
+	}
+	if err := m.Rate(b.id, true); !errors.Is(err, ErrNotEnoughMessages) {
+		t.Fatalf("rating 5-message chat = %v", err)
+	}
+	m.Disconnect(a.id)
+	m.Disconnect(b.id)
+
+	// Exactly six messages allows one rating, then rejects a second.
+	c, d := newFake(3, "KE", "sc"), newFake(4, "US", "sd")
+	m.Connect(c)
+	m.Connect(d)
+	pair(t, m, c, d, "")
+	for i := 0; i < 6; i++ {
+		if err := m.RelayMsg(c.id, iv, ct); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := m.Skip(c.id); err != nil {
+		t.Fatal(err)
+	}
+	if pl := d.next(t, "partner_left"); pl["messages"] != float64(6) {
+		t.Fatalf("partner_left messages = %v", pl["messages"])
+	}
+	if err := m.Rate(d.id, true); err != nil {
+		t.Fatalf("first rating: %v", err)
+	}
+	if r := d.next(t, "rated"); r["good"] != true {
+		t.Fatalf("rated frame = %v", r)
+	}
+	if err := m.Rate(d.id, true); !errors.Is(err, ErrAlreadyRated) {
+		t.Fatalf("second rating = %v", err)
+	}
+	vibes := m.CountryVibes()
+	if v := vibes["KE"]; v.TotalChats != 1 || v.GoodChats != 1 {
+		t.Fatalf("KE vibe = %+v", v)
+	}
+}
+
+func TestTopCountriesThresholdOrderingAndConcurrency(t *testing.T) {
+	m := New()
+	iv := base64.StdEncoding.EncodeToString([]byte("0123456789ab"))
+	ct := base64.StdEncoding.EncodeToString([]byte("cipher"))
+	// rateTarget gives one target country N rated chats. The target leaves,
+	// the reporter rates, then disconnects so the next reporter can match.
+	rateTarget := func(t *testing.T, target *fakePeer, reporterIDs []uint64, good []bool) {
+		t.Helper()
+		m.Connect(target)
+		for i, rid := range reporterIDs {
+			r := newFake(rid, "US", "r"+formatID(rid))
+			m.Connect(r)
+			if err := m.Find(target.id, ""); err != nil {
+				t.Fatal(err)
+			}
+			if err := m.Find(r.id, ""); err != nil {
+				t.Fatal(err)
+			}
+			// target leaves first; reporter is the remaining peer.
+			r.next(t, "matched")
+			target.next(t, "matched")
+			for j := 0; j < 6; j++ {
+				if err := m.RelayMsg(target.id, iv, ct); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := m.Skip(target.id); err != nil {
+				t.Fatal(err)
+			}
+			r.next(t, "partner_left")
+			if err := m.Rate(r.id, good[i]); err != nil {
+				t.Fatal(err)
+			}
+			r.next(t, "rated")
+			m.Disconnect(r.id)
+		}
+		// Remove the target's queued waiter before the next target.
+		m.Disconnect(target.id)
+	}
+	jp := newFake(10, "JP", "jp")
+	rateTarget(t, jp, []uint64{101, 102, 103}, []bool{true, true, false})
+	ke := newFake(20, "KE", "ke")
+	rateTarget(t, ke, []uint64{201, 202, 203}, []bool{true, true, true})
+	us := newFake(30, "US", "us")
+	rateTarget(t, us, []uint64{301}, []bool{true}) // only 1 chat -> excluded
+
+	top := m.TopCountries()
+	if len(top) != 2 {
+		t.Fatalf("top = %+v", top)
+	}
+	if top[0].Code != "KE" || top[0].GoodPct != 100 || top[0].Chats != 3 {
+		t.Fatalf("top[0] = %+v", top[0])
+	}
+	if top[1].Code != "JP" || top[1].GoodPct != 66.7 || top[1].Chats != 3 {
+		t.Fatalf("top[1] = %+v", top[1])
+	}
+
+	// Concurrent readers exercise the same mutex as rating/writers.
+	var wg sync.WaitGroup
+	for i := 0; i < 8; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for j := 0; j < 100; j++ {
+				_ = m.TopCountries()
+				_ = m.CountryVibes()
+				_ = m.ActiveCountries()
+			}
+		}()
+	}
+	wg.Wait()
 }
 
 func TestDistanceAndCentroid(t *testing.T) {

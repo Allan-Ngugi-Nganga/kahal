@@ -11,6 +11,7 @@ import (
 	"errors"
 	"math"
 	"sort"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -25,12 +26,15 @@ const (
 )
 
 var (
-	ErrInvalidTopic  = errors.New("unknown topic")
-	ErrNotConnected  = errors.New("not connected")
-	ErrNotPaired     = errors.New("not paired")
-	ErrShadowBanned  = errors.New("matching temporarily unavailable")
-	ErrBadFrame      = errors.New("invalid frame")
-	ErrFrameTooLarge = errors.New("frame exceeds limit")
+	ErrInvalidTopic      = errors.New("unknown topic")
+	ErrNotConnected      = errors.New("not connected")
+	ErrNotPaired         = errors.New("not paired")
+	ErrShadowBanned      = errors.New("matching temporarily unavailable")
+	ErrBadFrame          = errors.New("invalid frame")
+	ErrFrameTooLarge     = errors.New("frame exceeds limit")
+	ErrNotFinished       = errors.New("pair is not finished")
+	ErrAlreadyRated      = errors.New("pair already rated")
+	ErrNotEnoughMessages = errors.New("pair has fewer than 6 messages")
 )
 
 var allowedTopics = map[string]bool{
@@ -52,6 +56,27 @@ type Pair struct {
 	Topic   string
 	A, B    Peer
 	Started time.Time
+	Msgs    int
+}
+
+// CountryVibe is a RAM-only per-country chat reputation counter.
+type CountryVibe struct {
+	TotalChats int
+	GoodChats  int
+}
+
+// TopCountry is the public leaderboard entry exposed in telemetry.
+type TopCountry struct {
+	Code    string  `json:"code"`
+	GoodPct float64 `json:"good_pct"`
+	Chats   int     `json:"chats"`
+}
+
+type finishedPair struct {
+	pairID         string
+	partnerCountry string
+	msgs           int
+	ratingUsed     bool
 }
 
 type waiter struct {
@@ -76,6 +101,13 @@ type Matchmaker struct {
 	reports  map[string]map[string]time.Time
 	banUntil map[string]time.Time
 
+	// finished holds the last finished pair for each peer so a single rate
+	// frame can be accepted after partner_left. It is cleared on the next pair.
+	finished map[uint64]finishedPair
+
+	// countryVibes is boot-lifetime RAM stats; resets on restart.
+	countryVibes map[string]*CountryVibe
+
 	nextToken uint64
 
 	latMu     sync.Mutex
@@ -94,6 +126,8 @@ func New() *Matchmaker {
 		pairs:         map[string]*Pair{},
 		reports:       map[string]map[string]time.Time{},
 		banUntil:      map[string]time.Time{},
+		finished:      map[uint64]finishedPair{},
+		countryVibes:  map[string]*CountryVibe{},
 		fallbackAfter: FallbackAfter,
 	}
 	for t := range allowedTopics {
@@ -129,13 +163,19 @@ func (m *Matchmaker) Disconnect(id uint64) {
 	if _, ok := m.peers[id]; !ok {
 		return
 	}
+	leaving := m.peers[id]
 	delete(m.peers, id)
+	delete(m.finished, id)
 	m.removeWaiterLocked(id)
 	if pair, ok := m.pairByPeer[id]; ok {
 		partner := pair.other(id)
+		msgs := pair.Msgs
 		m.removePairLocked(pair)
 		if partner != nil && partner.ID() != 0 {
-			send(partner, map[string]any{"type": "partner_left"})
+			m.finished[partner.ID()] = finishedPair{
+				pairID: pair.ID, partnerCountry: country(leaving), msgs: msgs,
+			}
+			send(partner, map[string]any{"type": "partner_left", "messages": msgs})
 		}
 	}
 }
@@ -158,9 +198,14 @@ func (m *Matchmaker) Find(id uint64, topic string) error {
 	m.removeWaiterLocked(id)
 	if pair, ok := m.pairByPeer[id]; ok {
 		partner := pair.other(id)
+		msgs := pair.Msgs
 		m.removePairLocked(pair)
+		delete(m.finished, id)
 		if partner != nil {
-			send(partner, map[string]any{"type": "partner_left"})
+			m.finished[partner.ID()] = finishedPair{
+				pairID: pair.ID, partnerCountry: country(p), msgs: msgs,
+			}
+			send(partner, map[string]any{"type": "partner_left", "messages": msgs})
 		}
 	}
 	return m.findLocked(p, topic)
@@ -241,6 +286,8 @@ func (m *Matchmaker) createPairLocked(a, b Peer, topic string) {
 		idBytes = []byte(time.Now().UTC().Format("20060102150405.000"))
 	}
 	pair := &Pair{ID: hex.EncodeToString(idBytes), Topic: topic, A: a, B: b, Started: time.Now()}
+	delete(m.finished, a.ID())
+	delete(m.finished, b.ID())
 	m.pairs[pair.ID] = pair
 	m.pairByPeer[a.ID()] = pair
 	m.pairByPeer[b.ID()] = pair
@@ -350,6 +397,7 @@ func (m *Matchmaker) RelayMsg(id uint64, ivB64, ciphertextB64 string) error {
 	if partner == nil {
 		return ErrNotPaired
 	}
+	pair := m.pairByPeer[id]
 	payload, err := json.Marshal(map[string]any{
 		"type": "msg",
 		"iv":   base64.StdEncoding.EncodeToString(iv),
@@ -359,6 +407,9 @@ func (m *Matchmaker) RelayMsg(id uint64, ivB64, ciphertextB64 string) error {
 		return ErrBadFrame
 	}
 	if partner.Send(payload) {
+		if pair != nil {
+			pair.Msgs++
+		}
 		m.relayed.Add(1)
 	}
 	m.noteLatency(time.Since(start))
@@ -394,10 +445,13 @@ func (m *Matchmaker) Skip(id uint64) error {
 		return ErrNotPaired
 	}
 	topic := pair.Topic
+	msgs := pair.Msgs
 	partner := pair.other(id)
 	m.removePairLocked(pair)
+	m.finished[id] = finishedPair{pairID: pair.ID, partnerCountry: country(partner), msgs: msgs}
 	if partner != nil && partner.ID() != 0 {
-		send(partner, map[string]any{"type": "partner_left"})
+		m.finished[partner.ID()] = finishedPair{pairID: pair.ID, partnerCountry: country(p), msgs: msgs}
+		send(partner, map[string]any{"type": "partner_left", "messages": msgs})
 	}
 	if m.isBannedLocked(p, time.Now()) {
 		return ErrShadowBanned
@@ -446,6 +500,109 @@ func (m *Matchmaker) Report(id uint64) error {
 	}
 	send(p, map[string]any{"type": "reported"})
 	return nil
+}
+
+// Rate records one post-chat rating for the last finished pair. It is accepted
+// at most once per peer per finished pair, only after the pair ended, and only
+// when at least 6 ciphertext messages were exchanged. The partner's country
+// code receives the credit.
+func (m *Matchmaker) Rate(id uint64, good bool) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	p := m.peers[id]
+	if p == nil {
+		return ErrNotConnected
+	}
+	if _, paired := m.pairByPeer[id]; paired {
+		return ErrNotFinished
+	}
+	f, ok := m.finished[id]
+	if !ok {
+		return ErrNotFinished
+	}
+	if f.ratingUsed {
+		return ErrAlreadyRated
+	}
+	if f.msgs < 6 {
+		return ErrNotEnoughMessages
+	}
+	f.ratingUsed = true
+	m.finished[id] = f
+	code := strings.ToUpper(f.partnerCountry)
+	if len(code) == 2 && code != "XX" {
+		v := m.countryVibes[code]
+		if v == nil {
+			v = &CountryVibe{}
+			m.countryVibes[code] = v
+		}
+		v.TotalChats++
+		if good {
+			v.GoodChats++
+		}
+	}
+	send(p, map[string]any{"type": "rated", "good": good})
+	return nil
+}
+
+// ActiveCountries returns the sorted ISO-2 codes of countries currently
+// represented by connected peers. Unknown XX peers are omitted.
+func (m *Matchmaker) ActiveCountries() []string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	seen := map[string]struct{}{}
+	for _, p := range m.peers {
+		c := strings.ToUpper(country(p))
+		if len(c) == 2 && c != "XX" {
+			seen[c] = struct{}{}
+		}
+	}
+	out := make([]string, 0, len(seen))
+	for c := range seen {
+		out = append(out, c)
+	}
+	sort.Strings(out)
+	return out
+}
+
+// TopCountries returns up to five countries with at least three rated chats,
+// sorted by good_pct descending and then chats descending.
+func (m *Matchmaker) TopCountries() []TopCountry {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := make([]TopCountry, 0, 5)
+	for code, v := range m.countryVibes {
+		if v == nil || v.TotalChats < 3 {
+			continue
+		}
+		pct := math.Round(float64(v.GoodChats)*1000/float64(v.TotalChats)) / 10
+		out = append(out, TopCountry{Code: code, GoodPct: pct, Chats: v.TotalChats})
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].GoodPct != out[j].GoodPct {
+			return out[i].GoodPct > out[j].GoodPct
+		}
+		if out[i].Chats != out[j].Chats {
+			return out[i].Chats > out[j].Chats
+		}
+		return out[i].Code < out[j].Code
+	})
+	if len(out) > 5 {
+		out = out[:5]
+	}
+	return out
+}
+
+// CountryVibes returns a copy of the RAM-only per-country counters.
+func (m *Matchmaker) CountryVibes() map[string]CountryVibe {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := make(map[string]CountryVibe, len(m.countryVibes))
+	for code, v := range m.countryVibes {
+		if v != nil {
+			out[code] = *v
+		}
+	}
+	return out
 }
 
 func (m *Matchmaker) partnerLocked(id uint64) Peer {

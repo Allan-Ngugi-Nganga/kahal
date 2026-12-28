@@ -16,22 +16,32 @@ import (
 	"time"
 )
 
+type TopCountry struct {
+	Code    string  `json:"code"`
+	GoodPct float64 `json:"good_pct"`
+	Chats   int     `json:"chats"`
+}
+
 type Snapshot struct {
-	TS             string   `json:"ts"`
-	OnlineCount    int      `json:"online_count"`
-	ActivePairs    int      `json:"active_pairs"`
-	CountriesCount int      `json:"countries_count"`
-	CPUPct         float64  `json:"cpu_pct"`
-	RAMMB          float64  `json:"ram_mb"`
-	TempC          *float64 `json:"temp_c,omitempty"`
-	P99MS          float64  `json:"p99_ms"`
+	TS              string       `json:"ts"`
+	OnlineCount     int          `json:"online_count"`
+	ActivePairs     int          `json:"active_pairs"`
+	CountriesCount  int          `json:"countries_count"`
+	ActiveCountries []string     `json:"active_countries"`
+	TopCountries    []TopCountry `json:"top_countries"`
+	CPUPct          float64      `json:"cpu_pct"`
+	RAMMB           float64      `json:"ram_mb"`
+	TempC           *float64     `json:"temp_c,omitempty"`
+	P99MS           float64      `json:"p99_ms"`
 }
 
 type Sources struct {
-	Online    func() int
-	Pairs     func() int
-	Countries func() int
-	P99MS     func() float64
+	Online          func() int
+	Pairs           func() int
+	Countries       func() int
+	ActiveCountries func() []string
+	TopCountries    func() []TopCountry
+	P99MS           func() float64
 }
 
 type Telemetry struct {
@@ -44,7 +54,11 @@ type Telemetry struct {
 
 func New(s Sources, publish func(topic string, payload []byte)) *Telemetry {
 	t := &Telemetry{sources: s, publish: publish}
-	t.snap.Store(&Snapshot{TS: time.Now().UTC().Format(time.RFC3339)})
+	t.snap.Store(&Snapshot{
+		TS:              time.Now().UTC().Format(time.RFC3339),
+		ActiveCountries: []string{},
+		TopCountries:    []TopCountry{},
+	})
 	return t
 }
 
@@ -65,7 +79,11 @@ func (t *Telemetry) Run(ctx context.Context) {
 }
 
 func (t *Telemetry) sample(now time.Time) {
-	s := &Snapshot{TS: now.UTC().Format(time.RFC3339)}
+	s := &Snapshot{
+		TS:              now.UTC().Format(time.RFC3339),
+		ActiveCountries: []string{},
+		TopCountries:    []TopCountry{},
+	}
 	if t.sources.Online != nil {
 		s.OnlineCount = t.sources.Online()
 	}
@@ -74,6 +92,16 @@ func (t *Telemetry) sample(now time.Time) {
 	}
 	if t.sources.Countries != nil {
 		s.CountriesCount = t.sources.Countries()
+	}
+	if t.sources.ActiveCountries != nil {
+		if list := t.sources.ActiveCountries(); list != nil {
+			s.ActiveCountries = list
+		}
+	}
+	if t.sources.TopCountries != nil {
+		if list := t.sources.TopCountries(); list != nil {
+			s.TopCountries = list
+		}
 	}
 	if t.sources.P99MS != nil {
 		s.P99MS = t.sources.P99MS()

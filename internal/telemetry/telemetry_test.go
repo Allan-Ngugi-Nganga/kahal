@@ -49,15 +49,20 @@ func TestReadTempFallback(t *testing.T) {
 func TestSamplePublishesAtomicSnapshot(t *testing.T) {
 	var published []byte
 	tr := New(Sources{
-		Online:    func() int { return 7 },
-		Pairs:     func() int { return 3 },
-		Countries: func() int { return 2 },
-		P99MS:     func() float64 { return 3.2 },
+		Online:          func() int { return 7 },
+		Pairs:           func() int { return 3 },
+		Countries:       func() int { return 2 },
+		ActiveCountries: func() []string { return []string{"KE", "US"} },
+		TopCountries:    func() []TopCountry { return []TopCountry{{Code: "KE", GoodPct: 100, Chats: 3}} },
+		P99MS:           func() float64 { return 3.2 },
 	}, func(_ string, payload []byte) { published = append([]byte(nil), payload...) })
 	tr.sample(time.Unix(1000, 0))
 	s := tr.Snapshot()
 	if s == nil || s.OnlineCount != 7 || s.ActivePairs != 3 || s.CountriesCount != 2 || s.P99MS != 3.2 {
 		t.Fatalf("snapshot = %+v", s)
+	}
+	if len(s.ActiveCountries) != 2 || len(s.TopCountries) != 1 || s.TopCountries[0].Code != "KE" {
+		t.Fatalf("snapshot countries = %+v", s)
 	}
 	if len(published) == 0 {
 		t.Fatal("expected telemetry payload")

@@ -40,11 +40,12 @@ Browser A                    Kahal single Go binary                 Browser B
 - **E2EE handshake**: each browser generates an ephemeral ECDH P-256 keypair on every match, sends the raw public key as a base64 string in a `key` frame, derives an AES-256-GCM key, and computes a 4-character verification seal: `SHA-256(sorted(pubA, pubB))[:4]` (first 2 bytes, uppercase hex). Both sides compute the same seal, verified in the UI by tapping **Encrypted**.
 - **Per-message encryption**: fresh 12-byte random IV for every message; plaintext exists only in the browser. Keys are dropped from JS state on skip, disconnect, or partner-left; a new match generates a fresh pair.
 - **Abuse controls**: `report` records distinct boot-salted HMAC session-key reports against the current partner; **3 distinct reporter sessions** shadow-ban that session from matching for **15 minutes** in RAM. Slow consumers (16-frame queue full) are dropped and counted.
+- **Good-chat ratings**: a `rate` frame is accepted at most once per peer per finished pair, only after the pair ended, and only when the pair exchanged at least **6** ciphertext messages. The partner's `CF-IPCountry` code receives the credit in a RAM-only `map[string]*CountryVibe` (`TotalChats`, `GoodChats`). `top_countries` exposes up to five countries with at least 3 rated chats, sorted by `good_pct` desc then `chats` desc.
 - **Transport**: `github.com/gobwas/ws` + `wsutil`, Linux `epoll` (`internal/netpoll`) with one-shot notifications and a fixed pool of `runtime.GOMAXPROCS(0)*2` workers; no reader goroutine per idle connection on Linux. macOS uses the local net-loop fallback.
 - **Privacy**: boot-time 32-byte random salt in RAM; per-session key is `HMAC-SHA256(salt, clientIP)` and never leaves memory; raw IPs are never stored or logged.
-- **Telemetry**: 1 Hz snapshot with `online_count`, `active_pairs`, `countries_count`, `cpu_pct`, `ram_mb`, `temp_c` (graceful fallback if hwmon is unavailable), and `p99_ms`; exposed at `/telemetry`, pushed as a lightweight frame, stored in an `atomic.Pointer[Snapshot]`.
+- **Telemetry**: 1 Hz snapshot with `online_count`, `active_pairs`, `countries_count`, `active_countries` (ISO-2 array), `top_countries` (`[{code, good_pct, chats}]`), `cpu_pct`, `ram_mb`, `temp_c` (graceful fallback if hwmon is unavailable), and `p99_ms`; exposed at `/telemetry`, pushed as a lightweight frame, stored in an `atomic.Pointer[Snapshot]`.
 - **Kill switch**: `--shutdown-at` RFC3339 sends a final `system` frame, closes WebSockets, and serves an embedded post-mortem page. `--admin-addr` must stay loopback.
-- **Frontend**: vanilla TypeScript + CSS, zero frameworks. Landing screen, contact-style chat header, grouped bubbles with last-in-group timestamps, animated typing dots, partner-left notice, double-tap Next/Skip, Passport, and canvas-generated 1200x630 share card. Auto light/dark via `prefers-color-scheme`; verified at 390px with no horizontal overflow. Total page+CSS+JS gzip is about **9.2 KB** (<12 KB budget).
+- **Frontend**: vanilla TypeScript + CSS, zero frameworks. Full-bleed landing with an ultra-minimal inline dotted world map (80x40 land bitmask + active-country pulses), contact-style chat header, grouped bubbles with last-in-group timestamps, animated typing dots, 6+ message end-of-chat rating bar, partner-left notice, double-tap Next/Skip, Passport, Tonight's Friendliest Countries leaderboard, and canvas-generated 1200x630 share card. Auto light/dark via `prefers-color-scheme`; verified at 390px and 1440px with no horizontal overflow. Total page+CSS+JS gzip is about **13 KB** (<16 KB budget).
 
 ## Wire protocol
 
@@ -54,8 +55,9 @@ Client to server:
 - `{"type":"key","key":"<base64 raw public key>"}`
 - `{"type":"msg","iv":"<base64 12-byte IV>","data":"<base64 AES-GCM ciphertext>"}` (`ciphertext` is accepted as an alias for `data`; <=1024 decoded bytes)
 - `{"type":"typing","typing":true}`
-- `{"type":"skip"}` (tears down pair, partner gets `partner_left`, sender is re-queued in the same topic)
+- `{"type":"skip"}` (tears down pair, partner gets `partner_left` with the exchanged message count, sender is re-queued in the same topic)
 - `{"type":"report"}` (reports current partner)
+- `{"type":"rate","good":true}` (once per finished pair, >=6 messages; credits partner country; `good:false` counts a rated chat without a good point)
 
 Server to client:
 
@@ -63,7 +65,8 @@ Server to client:
 - `matched` (`pair_id`, `topic`, `peer_country`, `distance_km`)
 - `topic_fallback` (after 6 seconds waiting in an empty topic queue)
 - `key`, `msg`, `typing` relayed from the partner
-- `partner_left`
+- `partner_left` (`messages` count lets the client show the 6+ end-of-chat bar)
+- `rated` (`good` boolean ack for a rate frame)
 - `reported`
 - `error`
 - `telemetry` (`data` snapshot once per second)
@@ -168,7 +171,7 @@ BenchmarkPairRelay-2           299820    3985 ns/op   776 B/op   19 allocs/op
 - **Turnstile is optional** because local/dev setups may not have keys; production should set both secret and site key.
 - **Shadow-bans and session keys are in RAM** and reset on restart; reports count distinct session keys (per boot-salted HMAC of the client IP), not accounts.
 - **Plaintext never reaches the server**, so server-side content moderation is not possible; abuse handling is limited to pairing state, reports, shadow-bans, and frame size limits.
-- **Frontend budget** is verified by `web.TestFrontendBudget`: page, CSS and JS together gzip to about 9.2 KB (<12 KB).
+- **Frontend budget** is verified by `web.TestFrontendBudget`: page, CSS and JS together gzip to about 13 KB (<16 KB).
 
 ## License
 

@@ -30,7 +30,7 @@ import (
 	"github.com/Allan-Ngugi-Nganga/kahal/web"
 )
 
-var version = "0.2.0"
+var version = "0.3.0"
 
 const repoURL = "https://github.com/Allan-Ngugi-Nganga/kahal"
 
@@ -97,10 +97,18 @@ func main() {
 	go wsSrv.Run(ctx)
 
 	tel := telemetry.New(telemetry.Sources{
-		Online:    wsSrv.Connections,
-		Pairs:     mm.ActivePairs,
-		Countries: mm.CountriesCount,
-		P99MS:     mm.P99MS,
+		Online:          wsSrv.Connections,
+		Pairs:           mm.ActivePairs,
+		Countries:       mm.CountriesCount,
+		ActiveCountries: mm.ActiveCountries,
+		TopCountries: func() []telemetry.TopCountry {
+			out := make([]telemetry.TopCountry, 0, 5)
+			for _, t := range mm.TopCountries() {
+				out = append(out, telemetry.TopCountry{Code: t.Code, GoodPct: t.GoodPct, Chats: t.Chats})
+			}
+			return out
+		},
+		P99MS: mm.P99MS,
 	}, func(_ string, payload []byte) {
 		wsSrv.BroadcastRaw(payload)
 	})

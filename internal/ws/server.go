@@ -375,6 +375,7 @@ func (s *Server) handleMessage(c *client, raw []byte) {
 		Ciphertext string          `json:"ciphertext"`
 		CT         string          `json:"ct"`
 		Typing     bool            `json:"typing"`
+		Good       bool            `json:"good"`
 	}
 	if err := json.Unmarshal(raw, &in); err != nil {
 		return
@@ -400,6 +401,8 @@ func (s *Server) handleMessage(c *client, raw []byte) {
 		err = s.match.Skip(c.id)
 	case "report":
 		err = s.match.Report(c.id)
+	case "rate":
+		err = s.match.Rate(c.id, in.Good)
 	default:
 		return
 	}
@@ -421,6 +424,12 @@ func (s *Server) sendError(c *client, err error) {
 		msg = "Frame is too large."
 	case errors.Is(err, match.ErrBadFrame):
 		msg = "Invalid frame."
+	case errors.Is(err, match.ErrNotEnoughMessages):
+		msg = "Chat is too short to rate."
+	case errors.Is(err, match.ErrAlreadyRated):
+		msg = "Already rated this chat."
+	case errors.Is(err, match.ErrNotFinished):
+		msg = "No finished chat to rate."
 	}
 	s.sendJSON(c, map[string]any{"type": "error", "message": msg})
 }
