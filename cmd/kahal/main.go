@@ -79,7 +79,7 @@ func main() {
 	if len(trusted) == 0 {
 		// Caddy/Cloudflare Tunnel sits on the compose network; loopback is
 		// trusted for local development.
-		trusted = []string{"127.0.0.1/32", "::1/128", "172.18.0.0/16"}
+		trusted = []string{"127.0.0.1/32", "::1/128", "172.18.0.0/16", "172.17.0.0/16", "10.0.2.0/24"}
 	}
 	bypass, _ := strconv.ParseBool(os.Getenv("KAHAL_TURNSTILE_BYPASS"))
 	g, err := guard.New(guard.Config{

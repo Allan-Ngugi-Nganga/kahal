@@ -88,7 +88,7 @@ The "Stress test this box" modal in the UI shows the same `go run github.com/All
 - `KAHAL_TURNSTILE_SECRET` Cloudflare Turnstile secret. Empty disables verification for local dev.
 - `KAHAL_TURNSTILE_SITE_KEY` site key embedded through `/config`.
 - `KAHAL_TURNSTILE_BYPASS=true` force bypass for local development.
-- `KAHAL_TRUSTED_CIDRS` comma-separated trusted proxy CIDRs for `CF-IPCountry` / `X-Forwarded-For`, default `127.0.0.1/32,::1/128,172.18.0.0/16`.
+- `KAHAL_TRUSTED_CIDRS` comma-separated trusted proxy CIDRs for `CF-IPCountry` / `X-Forwarded-For`, default `127.0.0.1/32,::1/128,172.18.0.0/16,172.17.0.0/16,10.0.2.0/24`.
 - `KAHAL_SHUTDOWN_AT` fallback for `--shutdown-at`.
 
 Secrets are read from the environment and never logged.
@@ -110,7 +110,7 @@ chat.example.com {
 }
 ```
 
-Cloudflare Tunnel routes the public hostname to Caddy. Make sure the tunnel passes the `CF-IPCountry` header and that `KAHAL_TRUSTED_CIDRS` contains the compose network used by Caddy (the default already includes `172.18.0.0/16`).
+Cloudflare Tunnel routes the public hostname to Caddy. Make sure the tunnel passes the `CF-IPCountry` header and that `KAHAL_TRUSTED_CIDRS` contains the compose network used by Caddy. The default covers `172.18.0.0/16`, `172.17.0.0/16` and `10.0.2.0/24`, which are the common rootless-Docker host-to-container source ranges.
 
 A hard stop example:
 

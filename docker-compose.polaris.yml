@@ -16,10 +16,13 @@ services:
       nofile:
         soft: 65536
         hard: 65536
+    volumes:
+      # Read-only host sensors for the CPU temperature telemetry (temp1_input).
+      - /sys/class/hwmon:/sys/class/hwmon:ro
     environment:
       TZ: Africa/Nairobi
       KAHAL_SHUTDOWN_AT: ${KAHAL_SHUTDOWN_AT:-}
-      KAHAL_TRUSTED_CIDRS: ${KAHAL_TRUSTED_CIDRS:-172.18.0.0/16,127.0.0.1/32,::1/128}
+      KAHAL_TRUSTED_CIDRS: ${KAHAL_TRUSTED_CIDRS:-172.18.0.0/16,172.17.0.0/16,10.0.2.0/24,127.0.0.1/32,::1/128}
       KAHAL_TURNSTILE_SECRET: ${KAHAL_TURNSTILE_SECRET:-}
       KAHAL_TURNSTILE_SITE_KEY: ${KAHAL_TURNSTILE_SITE_KEY:-}
       KAHAL_TURNSTILE_BYPASS: ${KAHAL_TURNSTILE_BYPASS:-false}
