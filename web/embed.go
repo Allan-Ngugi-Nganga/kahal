@@ -1,0 +1,7 @@
+// Package web embeds the frontend assets; the server is one binary.
+package web
+
+import "embed"
+
+//go:embed index.html style.css app.js postmortem.html
+var FS embed.FS

@@ -1,0 +1,309 @@
+// Command kahal is a zero-persistence, single-binary ephemeral chat server.
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"html/template"
+	"log"
+	"net"
+	"net/http"
+	"net/http/pprof"
+	"os"
+	"os/signal"
+	"runtime"
+	"sort"
+	"strconv"
+	"strings"
+	"sync/atomic"
+	"syscall"
+	"time"
+
+	"github.com/Allan-Ngugi-Nganga/kahal/internal/guard"
+	"github.com/Allan-Ngugi-Nganga/kahal/internal/hub"
+	"github.com/Allan-Ngugi-Nganga/kahal/internal/telemetry"
+	"github.com/Allan-Ngugi-Nganga/kahal/internal/ws"
+	"github.com/Allan-Ngugi-Nganga/kahal/web"
+)
+
+var version = "0.1.0"
+
+const repoURL = "https://github.com/Allan-Ngugi-Nganga/kahal"
+
+type postmortemData struct {
+	Reason      string
+	Connections int
+	Messages    uint64
+	PeakRate    string
+	P99MS       float64
+	Uptime      string
+	Countries   string
+	SlowDrops   uint64
+	Repo        string
+}
+
+func main() {
+	addr := flag.String("addr", ":8080", "public HTTP/WebSocket listen address")
+	adminAddr := flag.String("admin-addr", "127.0.0.1:6060", "loopback-only pprof/metrics address")
+	shutdownRaw := flag.String("shutdown-at", os.Getenv("KAHAL_SHUTDOWN_AT"), "RFC3339 timestamp for the hard stop")
+	workers := flag.Int("workers", runtime.GOMAXPROCS(0)*2, "epoll/read worker pool size")
+	showVersion := flag.Bool("version", false, "print version")
+	flag.Parse()
+	if *showVersion {
+		fmt.Printf("kahal v%s\n", version)
+		return
+	}
+	boot := time.Now().UTC()
+	endsAt := boot.Add(48 * time.Hour)
+	var shutdownAt time.Time
+	if strings.TrimSpace(*shutdownRaw) != "" {
+		t, err := time.Parse(time.RFC3339, strings.TrimSpace(*shutdownRaw))
+		if err != nil {
+			log.Fatalf("kahal: --shutdown-at must be RFC3339: %v", err)
+		}
+		shutdownAt = t.UTC()
+		endsAt = shutdownAt
+	}
+	if err := validateLoopback(*adminAddr); err != nil {
+		log.Fatalf("kahal: %v", err)
+	}
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	trusted := splitCSV(os.Getenv("KAHAL_TRUSTED_CIDRS"))
+	if len(trusted) == 0 {
+		// Caddy/Cloudflare Tunnel sits on the compose network; loopback is
+		// trusted for local development.
+		trusted = []string{"127.0.0.1/32", "::1/128", "172.18.0.0/16"}
+	}
+	bypass, _ := strconv.ParseBool(os.Getenv("KAHAL_TURNSTILE_BYPASS"))
+	g, err := guard.New(guard.Config{
+		TurnstileSecret: os.Getenv("KAHAL_TURNSTILE_SECRET"),
+		TurnstileBypass: bypass,
+		TrustedCIDRs:    trusted,
+	})
+	if err != nil {
+		log.Fatalf("kahal: guard: %v", err)
+	}
+	turnstileSiteKey := os.Getenv("KAHAL_TURNSTILE_SITE_KEY")
+
+	h := hub.New(hub.NewMemoryBroker(8192))
+	go h.Run(ctx)
+	wsSrv := ws.NewServer(h, g, *workers)
+	go wsSrv.Run(ctx)
+
+	tel := telemetry.New(telemetry.Sources{
+		Connections: wsSrv.Connections,
+		MsgPerSec:   h.MsgPerSec,
+		P99MS:       h.P99MS,
+		Countries:   wsSrv.Countries,
+	}, func(_ string, payload []byte) {
+		h.BroadcastPayload(payload)
+	})
+	go tel.Run(ctx)
+
+	pm, err := template.ParseFS(web.FS, "postmortem.html")
+	if err != nil {
+		log.Fatalf("kahal: postmortem template: %v", err)
+	}
+	var ended atomic.Bool
+	var finalConnections atomic.Int64
+
+	public := http.NewServeMux()
+	public.HandleFunc("/ws", func(w http.ResponseWriter, r *http.Request) {
+		if ended.Load() {
+			http.Error(w, "this test has ended", http.StatusServiceUnavailable)
+			return
+		}
+		wsSrv.Upgrade(w, r)
+	})
+	public.HandleFunc("/healthz", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{"status": "ok", "time": time.Now().UTC().Format(time.RFC3339)})
+	})
+	public.HandleFunc("/config", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		cfg := map[string]any{
+			"ends_at":            endsAt.Format(time.RFC3339),
+			"turnstile_site_key": turnstileSiteKey,
+			"repo":               repoURL,
+			"version":            version,
+		}
+		if !shutdownAt.IsZero() {
+			cfg["shutdown_at"] = shutdownAt.Format(time.RFC3339)
+		}
+		_ = json.NewEncoder(w).Encode(cfg)
+	})
+	public.HandleFunc("/static/style.css", asset("style.css", "text/css; charset=utf-8"))
+	public.HandleFunc("/static/app.js", asset("app.js", "application/javascript; charset=utf-8"))
+	public.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		if ended.Load() {
+			servePostmortem(w, pm, postmortemData{
+				Reason:      "Kahal has reached the end of its 48-hour public test. The server is still here only to serve this summary.",
+				Connections: int(finalConnections.Load()),
+				Messages:    h.MessagesTotal(),
+				PeakRate:    fmt.Sprintf("%.0f msg/s", h.MsgPerSec(time.Now())),
+				P99MS:       h.P99MS(),
+				Uptime:      time.Since(boot).Round(time.Second).String(),
+				Countries:   countriesString(h.Countries()),
+				SlowDrops:   h.SlowDrops(),
+				Repo:        repoURL,
+			})
+			return
+		}
+		if r.URL.Path != "/" {
+			http.NotFound(w, r)
+			return
+		}
+		b, err := web.FS.ReadFile("index.html")
+		if err != nil {
+			http.Error(w, "not available", http.StatusInternalServerError)
+			return
+		}
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		_, _ = w.Write(b)
+	})
+
+	admin := http.NewServeMux()
+	admin.HandleFunc("/debug/pprof/", pprof.Index)
+	admin.HandleFunc("/debug/pprof/cmdline", pprof.Cmdline)
+	admin.HandleFunc("/debug/pprof/profile", pprof.Profile)
+	admin.HandleFunc("/debug/pprof/symbol", pprof.Symbol)
+	admin.HandleFunc("/debug/pprof/trace", pprof.Trace)
+	admin.HandleFunc("/metrics", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/plain; version=0.0.4")
+		fmt.Fprintln(w, "# HELP kahal_up 1 while the server is running.")
+		fmt.Fprintln(w, "# TYPE kahal_up gauge")
+		fmt.Fprintln(w, "kahal_up 1")
+		fmt.Fprintf(w, "kahal_build_info{version=%q} 1\n", version)
+		fmt.Fprintf(w, "kahal_connections %d\n", wsSrv.Connections())
+		fmt.Fprintf(w, "kahal_messages_total %d\n", h.MessagesTotal())
+		fmt.Fprintf(w, "kahal_msg_per_sec %.3f\n", h.MsgPerSec(time.Now()))
+		fmt.Fprintf(w, "kahal_p99_broadcast_ms %.3f\n", h.P99MS())
+		fmt.Fprintf(w, "kahal_slow_consumer_drops_total %d\n", h.SlowDrops())
+		// Alias matching the name used in the architecture brief.
+		fmt.Fprintf(w, "slow_consumer_drops_total %d\n", h.SlowDrops())
+	})
+	admin.HandleFunc("/healthz", func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte("ok\n"))
+	})
+
+	pubSrv := &http.Server{Addr: *addr, Handler: public, ReadHeaderTimeout: 5 * time.Second}
+	adminSrv := &http.Server{Addr: *adminAddr, Handler: admin, ReadHeaderTimeout: 5 * time.Second}
+	pubLn, err := net.Listen("tcp", *addr)
+	if err != nil {
+		log.Fatalf("kahal: listen %s: %v", *addr, err)
+	}
+	adminLn, err := net.Listen("tcp", *adminAddr)
+	if err != nil {
+		log.Fatalf("kahal: admin listen %s: %v", *adminAddr, err)
+	}
+	go func() {
+		if err := pubSrv.Serve(pubLn); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			log.Printf("kahal: public server: %v", err)
+		}
+	}()
+	go func() {
+		if err := adminSrv.Serve(adminLn); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			log.Printf("kahal: admin server: %v", err)
+		}
+	}()
+	log.Printf("kahal v%s listening on %s (admin %s, ends %s)", version, *addr, *adminAddr, endsAt.Format(time.RFC3339))
+
+	if !shutdownAt.IsZero() {
+		go func() {
+			timer := time.NewTimer(time.Until(shutdownAt))
+			defer timer.Stop()
+			select {
+			case <-timer.C:
+				finalConnections.Store(int64(wsSrv.Connections()))
+				ended.Store(true)
+				log.Printf("kahal: shutdown-at reached at %s", shutdownAt.Format(time.RFC3339))
+				wsSrv.Shutdown("Kahal has reached the end of its 48-hour public test. Thank you for being here.")
+			case <-ctx.Done():
+				return
+			}
+		}()
+	}
+
+	<-ctx.Done()
+	log.Printf("kahal: stopping")
+	wsSrv.Close()
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	_ = pubSrv.Shutdown(shutdownCtx)
+	_ = adminSrv.Shutdown(shutdownCtx)
+}
+
+func asset(name, ctype string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		b, err := web.FS.ReadFile(name)
+		if err != nil {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", ctype)
+		w.Header().Set("Cache-Control", "public, max-age=60")
+		_, _ = w.Write(b)
+	}
+}
+
+func servePostmortem(w http.ResponseWriter, tmpl *template.Template, data postmortemData) {
+	var buf bytes.Buffer
+	if err := tmpl.Execute(&buf, data); err != nil {
+		http.Error(w, "post-mortem unavailable", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	_, _ = w.Write(buf.Bytes())
+}
+
+func validateLoopback(addr string) error {
+	host, _, err := net.SplitHostPort(addr)
+	if err != nil {
+		return fmt.Errorf("invalid admin address %q: %w", addr, err)
+	}
+	if host == "localhost" || host == "127.0.0.1" || host == "::1" {
+		return nil
+	}
+	return fmt.Errorf("admin address must stay loopback (127.0.0.1), got %q", host)
+}
+
+func splitCSV(s string) []string {
+	var out []string
+	for _, p := range strings.Split(s, ",") {
+		if p = strings.TrimSpace(p); p != "" {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+func countriesString(m map[string]int) string {
+	if len(m) == 0 {
+		return "none connected"
+	}
+	type kv struct {
+		k string
+		v int
+	}
+	var list []kv
+	for k, v := range m {
+		list = append(list, kv{k, v})
+	}
+	sort.Slice(list, func(i, j int) bool { return list[i].v > list[j].v })
+	var parts []string
+	for i, p := range list {
+		if i >= 8 {
+			break
+		}
+		parts = append(parts, fmt.Sprintf("%s %d", p.k, p.v))
+	}
+	return strings.Join(parts, ", ")
+}

@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kahal · ephemeral global chat</title>
+<meta name="description" content="A 48-hour zero-persistence global chat experiment. No signup, no history, no tracking.">
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header class="ribbon">
+  <a class="brand" href="/">KAHAL</a>
+  <span id="handle" class="handle">connecting…</span>
+  <div class="telemetry" aria-label="Live server telemetry">
+    <span>LIVE <b id="t-conn">0</b></span>
+    <span>MSG/S <b id="t-rate">0</b></span>
+    <span>P99 <b id="t-p99">0</b>ms</span>
+    <span>POLARIS CPU <b id="t-cpu">0</b>%</span>
+    <span>RAM <b id="t-ram">0</b>MB</span>
+    <span>TEMP <b id="t-temp">--</b>°C</span>
+  </div>
+  <span id="countdown" class="countdown">48:00:00</span>
+  <a class="repo" href="https://github.com/Allan-Ngugi-Nganga/kahal" rel="noopener">GitHub</a>
+</header>
+
+<div id="countries" class="countries" aria-label="Connected countries"></div>
+
+<main>
+  <section id="chat" class="chat" aria-live="polite" aria-label="Ephemeral messages"></section>
+  <button id="jump" class="jump" type="button" hidden>0 new messages ↓</button>
+  <form id="form" class="composer" autocomplete="off">
+    <input id="input" name="message" maxlength="280" placeholder="Say something ephemeral…" aria-label="Message" required>
+    <button type="submit">Send</button>
+    <button id="stress-open" type="button" class="ghost">Stress test</button>
+  </form>
+  <p id="notice" class="notice" role="status"></p>
+</main>
+
+<div id="turnstile" class="turnstile"></div>
+
+<dialog id="stress" class="stress">
+  <h2>Stress test this box</h2>
+  <p>Run the Go load generator from another machine. Keep the rate polite; this is a 35W mini PC. Slow mode is per IP, so a single machine counts as one session; use it for connection load or spread source IPs for message load.</p>
+  <pre><code id="stress-cmd">go run github.com/Allan-Ngugi-Nganga/kahal/cmd/kahal-bench@latest -url wss://example/ws -clients 200 -rate 1</code></pre>
+  <div class="stress-actions">
+    <button id="stress-copy" type="button">Copy command</button>
+    <button id="stress-close" type="button" class="ghost">Close</button>
+  </div>
+</dialog>
+
+<script src="/static/app.js" defer></script>
+</body>
+</html>

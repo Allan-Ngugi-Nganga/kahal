@@ -1,0 +1,29 @@
+# Rootless Docker Compose for polaris (35W mini PC). No volumes: the server
+# has no database and writes no files.
+services:
+  kahal:
+    build: .
+    restart: unless-stopped
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    cpus: "2.5"
+    mem_limit: 4g
+    pids_limit: 512
+    ulimits:
+      nofile:
+        soft: 65536
+        hard: 65536
+    environment:
+      TZ: Africa/Nairobi
+      KAHAL_SHUTDOWN_AT: ${KAHAL_SHUTDOWN_AT:-}
+      KAHAL_TRUSTED_CIDRS: ${KAHAL_TRUSTED_CIDRS:-172.18.0.0/16,127.0.0.1/32,::1/128}
+      KAHAL_TURNSTILE_SECRET: ${KAHAL_TURNSTILE_SECRET:-}
+      KAHAL_TURNSTILE_SITE_KEY: ${KAHAL_TURNSTILE_SITE_KEY:-}
+      KAHAL_TURNSTILE_BYPASS: ${KAHAL_TURNSTILE_BYPASS:-false}
+    ports:
+      # Loopback only: Caddy on the host terminates TLS and proxies /ws.
+      - "127.0.0.1:8093:8080"
+    # Admin pprof/metrics stay inside the container on 127.0.0.1:6060.
