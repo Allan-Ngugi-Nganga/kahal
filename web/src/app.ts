@@ -48,6 +48,13 @@ function detectLang(): Lang {
 
 const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
 
+function isIOSDevice(): boolean {
+  const platform = navigator.platform || "";
+  return /iPad|iPhone|iPod/.test(platform) || (platform === "MacIntel" && navigator.maxTouchPoints > 1);
+}
+const isIOS = isIOSDevice();
+if (isIOS) document.documentElement.classList.add("ios");
+
 const landing = $<HTMLElement>("landing");
 const chatView = $<HTMLElement>("chat-view");
 const messagesEl = $<HTMLElement>("messages");
@@ -998,6 +1005,33 @@ function resetLandingScroll(): void {
   document.body.scrollTop = 0;
 }
 
+function chatAtBottom(): boolean {
+  return messagesEl.scrollHeight - messagesEl.scrollTop - messagesEl.clientHeight <= 8;
+}
+
+function syncChatViewport(keepBottom: boolean): void {
+  const vv = window.visualViewport;
+  if (!vv || !isIOS) return;
+  const atBottom = inChat && chatAtBottom();
+  document.documentElement.style.setProperty("--vvh", `${vv.height}px`);
+  chatView.style.transform = `translateY(${vv.offsetTop}px)`;
+  document.documentElement.classList.toggle("kb-open", vv.height < window.innerHeight - 100);
+  if (keepBottom && atBottom) {
+    window.requestAnimationFrame(() => {
+      if (inChat) messagesEl.scrollTop = messagesEl.scrollHeight;
+    });
+  }
+}
+
+function initIOSViewport(): void {
+  if (!isIOS || !window.visualViewport) return;
+  const vv = window.visualViewport;
+  const sync = () => syncChatViewport(true);
+  vv.addEventListener("resize", sync);
+  vv.addEventListener("scroll", sync);
+  syncChatViewport(false);
+}
+
 function init(): void {
   lang = detectLang();
   try { history.scrollRestoration = "manual"; } catch { /* ignore */ }
@@ -1008,6 +1042,7 @@ function init(): void {
   initWorldMap($<SVGSVGElement>("worldmap"));
   initDialogs();
   initLanguageMenu();
+  initIOSViewport();
 
   let savedTopic = "";
   try { savedTopic = localStorage.getItem(TOPIC_KEY) || ""; } catch { /* ignore */ }
@@ -1035,6 +1070,10 @@ function init(): void {
     startFind(selectedTopic);
   });
   $<HTMLButtonElement>("send-btn").addEventListener("click", () => void sendMessage());
+  sendBtn.addEventListener("pointerdown", (ev) => { ev.preventDefault(); });
+  input.addEventListener("focus", () => {
+    try { window.scrollTo(0, 0); } catch { /* ignore */ }
+  });
   input.addEventListener("keydown", (ev) => {
     if (ev.key === "Enter" && !ev.shiftKey) { ev.preventDefault(); void sendMessage(); }
   });

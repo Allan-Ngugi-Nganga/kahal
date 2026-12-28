@@ -1,6 +1,6 @@
 @font-face{
   font-family:"Inter";font-style:normal;font-weight:100 900;font-display:swap;
-  src:url("/static/inter.woff2?v=0.3.7") format("woff2");
+  src:url("/static/inter.woff2?v=0.3.8") format("woff2");
 }
 :root{
   color-scheme:light dark;
@@ -162,6 +162,14 @@ html[dir="rtl"] .primary .arrow{transform:scaleX(-1)}
   .messages{padding-left:9px;padding-right:9px}
   .msg-row{max-width:84%}
 }
+html.ios,html.ios body{height:100%;overflow:hidden;overscroll-behavior:none}
+html.ios .chat-view{position:fixed;inset:0 auto auto 0;width:100%;height:var(--vvh,100dvh);display:flex;flex-direction:column;max-width:none;margin:0;border:0;border-radius:0;box-shadow:none;overflow:hidden;background:var(--bg)}
+html.ios .chat-header{height:auto;min-height:60px;flex:0 0 auto;padding-top:calc(env(safe-area-inset-top) + 8px);padding-inline:max(16px, env(safe-area-inset-left)) max(16px, env(safe-area-inset-right))}
+html.ios .header-in{padding:0;gap:8px}
+html.ios .messages{flex:1 1 auto;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;padding-inline:max(12px, env(safe-area-inset-left)) max(12px, env(safe-area-inset-right))}
+html.ios .composer{flex:0 0 auto;padding:8px max(12px, env(safe-area-inset-left)) calc(8px + env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-right))}
+html.ios.kb-open .composer{padding-bottom:8px}
+html.ios .message-input{font-size:16px}
 @media (prefers-reduced-motion:reduce){
   *,*::before,*::after{animation-duration:.001ms!important;animation-iteration-count:1!important;transition-duration:.001ms!important;scroll-behavior:auto!important}
   .live-dot{animation:none;opacity:1}
