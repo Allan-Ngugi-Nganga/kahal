@@ -173,6 +173,10 @@ BenchmarkPairRelay-2           299820    3985 ns/op   776 B/op   19 allocs/op
 - **Plaintext never reaches the server**, so server-side content moderation is not possible; abuse handling is limited to pairing state, reports, shadow-bans, and frame size limits.
 - **Frontend budget** is verified by `web.TestFrontendBudget`: page, CSS and JS together gzip to about 13 KB (<16 KB).
 
+## Contributing
+
+Issues and pull requests are welcome. Keep changes small and run `make lint`, `make test`, and `make race` before opening a pull request.
+
 ## License
 
 Apache-2.0. See [LICENSE](LICENSE).
