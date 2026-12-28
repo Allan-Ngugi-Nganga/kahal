@@ -37,6 +37,7 @@ const skipBtn = $<HTMLButtonElement>("skip-btn");
 const nextBtn = $<HTMLButtonElement>("next-btn");
 const sealBtn = $<HTMLButtonElement>("seal-btn");
 const passportOpen = $<HTMLButtonElement>("passport-open");
+const landingPassport = $<HTMLButtonElement>("landing-passport");
 const peerFlag = $<HTMLElement>("peer-flag");
 const peerName = $<HTMLElement>("peer-name");
 const peerDistance = $<HTMLElement>("peer-distance");
@@ -189,6 +190,7 @@ function updatePassportUI(): void {
   const entries = Object.entries(passport.countries).sort((a, b) => b[1] - a[1]);
   $<HTMLElement>("passport-countries-count").textContent = String(entries.length);
   passportOpen.textContent = `Passport (${passport.total})`;
+  landingPassport.textContent = passport.total ? `Passport (${passport.total})` : "Passport";
   const box = $<HTMLElement>("passport-countries");
   box.textContent = "";
   for (const [code, n] of entries) {
@@ -797,6 +799,7 @@ function initDialogs(): void {
   });
   $<HTMLButtonElement>("about-open").addEventListener("click", () => $<HTMLDialogElement>("about-modal").showModal());
   passportOpen.addEventListener("click", openPassport);
+  landingPassport.addEventListener("click", openPassport);
   $<HTMLButtonElement>("share-btn").addEventListener("click", () => void sharePassport());
   $<HTMLButtonElement>("passport-share").addEventListener("click", () => void sharePassport());
 }
