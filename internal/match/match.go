@@ -4,6 +4,7 @@
 package match
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/hex"
@@ -75,6 +76,7 @@ type TopCountry struct {
 type finishedPair struct {
 	pairID         string
 	partnerCountry string
+	partnerKey     string
 	msgs           int
 	ratingUsed     bool
 }
@@ -173,7 +175,7 @@ func (m *Matchmaker) Disconnect(id uint64) {
 		m.removePairLocked(pair)
 		if partner != nil && partner.ID() != 0 {
 			m.finished[partner.ID()] = finishedPair{
-				pairID: pair.ID, partnerCountry: country(leaving), msgs: msgs,
+				pairID: pair.ID, partnerCountry: country(leaving), partnerKey: leaving.SessionKey(), msgs: msgs,
 			}
 			send(partner, map[string]any{"type": "partner_left", "messages": msgs})
 		}
@@ -203,7 +205,7 @@ func (m *Matchmaker) Find(id uint64, topic string) error {
 		delete(m.finished, id)
 		if partner != nil {
 			m.finished[partner.ID()] = finishedPair{
-				pairID: pair.ID, partnerCountry: country(p), msgs: msgs,
+				pairID: pair.ID, partnerCountry: country(p), partnerKey: p.SessionKey(), msgs: msgs,
 			}
 			send(partner, map[string]any{"type": "partner_left", "messages": msgs})
 		}
@@ -448,9 +450,9 @@ func (m *Matchmaker) Skip(id uint64) error {
 	msgs := pair.Msgs
 	partner := pair.other(id)
 	m.removePairLocked(pair)
-	m.finished[id] = finishedPair{pairID: pair.ID, partnerCountry: country(partner), msgs: msgs}
+	m.finished[id] = finishedPair{pairID: pair.ID, partnerCountry: country(partner), partnerKey: sessionKey(partner), msgs: msgs}
 	if partner != nil && partner.ID() != 0 {
-		m.finished[partner.ID()] = finishedPair{pairID: pair.ID, partnerCountry: country(p), msgs: msgs}
+		m.finished[partner.ID()] = finishedPair{pairID: pair.ID, partnerCountry: country(p), partnerKey: p.SessionKey(), msgs: msgs}
 		send(partner, map[string]any{"type": "partner_left", "messages": msgs})
 	}
 	if m.isBannedLocked(p, time.Now()) {
@@ -468,18 +470,23 @@ func (m *Matchmaker) Report(id uint64) error {
 	if p == nil {
 		return ErrNotConnected
 	}
-	pair, ok := m.pairByPeer[id]
-	if !ok {
-		return ErrNotPaired
-	}
-	target := pair.other(id)
-	if target == nil {
-		return ErrNotPaired
-	}
+	targetKey := ""
+	targetID := uint64(0)
 	now := time.Now()
-	targetKey := target.SessionKey()
-	if targetKey == "" {
-		targetKey = "peer:" + formatID(target.ID())
+	if pair, ok := m.pairByPeer[id]; ok {
+		target := pair.other(id)
+		if target == nil {
+			return ErrNotPaired
+		}
+		targetID = target.ID()
+		targetKey = target.SessionKey()
+		if targetKey == "" {
+			targetKey = "peer:" + formatID(target.ID())
+		}
+	} else if f, ok := m.finished[id]; ok && f.partnerKey != "" {
+		targetKey = f.partnerKey
+	} else {
+		return ErrNotPaired
 	}
 	reporterKey := p.SessionKey()
 	if reporterKey == "" {
@@ -494,12 +501,58 @@ func (m *Matchmaker) Report(id uint64) error {
 	if len(set) >= 3 {
 		m.banUntil[targetKey] = now.Add(BanDuration)
 		// A shadow-banned peer must not remain discoverable in queues.
-		if w := m.waiters[target.ID()]; w != nil {
-			m.removeWaiterLocked(target.ID())
+		if targetID != 0 {
+			if w := m.waiters[targetID]; w != nil {
+				m.removeWaiterLocked(targetID)
+			}
 		}
 	}
 	send(p, map[string]any{"type": "reported"})
 	return nil
+}
+
+// RunCleanup periodically removes stale report entries and expired bans so
+// the RAM-only maps cannot grow forever.
+func (m *Matchmaker) RunCleanup(ctx context.Context) {
+	ticker := time.NewTicker(time.Minute)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case now := <-ticker.C:
+			m.cleanupReports(now)
+		}
+	}
+}
+
+const reportTTL = time.Hour
+
+func (m *Matchmaker) cleanupReports(now time.Time) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for target, reporters := range m.reports {
+		for reporter, at := range reporters {
+			if now.Sub(at) > reportTTL {
+				delete(reporters, reporter)
+			}
+		}
+		if len(reporters) == 0 {
+			delete(m.reports, target)
+		}
+	}
+	for key, until := range m.banUntil {
+		if now.After(until) {
+			delete(m.banUntil, key)
+		}
+	}
+}
+
+func sessionKey(p Peer) string {
+	if p == nil {
+		return ""
+	}
+	return p.SessionKey()
 }
 
 // Rate records one post-chat rating for the last finished pair. It is accepted

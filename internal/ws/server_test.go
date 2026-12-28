@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -19,6 +20,11 @@ import (
 	"github.com/Allan-Ngugi-Nganga/kahal/internal/guard"
 	"github.com/Allan-Ngugi-Nganga/kahal/internal/match"
 )
+
+func TestMain(m *testing.M) {
+	ConfigureLimits()
+	os.Exit(m.Run())
+}
 
 func testServer(t *testing.T) (*Server, *match.Matchmaker, context.CancelFunc) {
 	t.Helper()
@@ -62,7 +68,8 @@ func TestSendQueueDropsSlowConsumer(t *testing.T) {
 func dialWS(t *testing.T, url string) (net.Conn, *bufferedConn, context.CancelFunc) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
-	conn, br, _, err := ws.DefaultDialer.Dial(ctx, url)
+	d := ws.Dialer{Header: ws.HandshakeHeaderString("Origin: https://kahal.space\r\n")}
+	conn, br, _, err := d.Dial(ctx, url)
 	if err != nil {
 		cancel()
 		t.Fatal(err)
@@ -175,4 +182,164 @@ func TestClientRWReadsBufferedBytes(t *testing.T) {
 	if _, err := rw.Read(buf); err != nil || string(buf) != "xyz" {
 		t.Fatalf("buffered read = %q %v", buf, err)
 	}
+}
+
+func handshakeStatus(t *testing.T, addr, origin string) int {
+	t.Helper()
+	conn, err := net.Dial("tcp", addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	req := "GET /ws HTTP/1.1\r\nHost: " + addr + "\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n"
+	if origin != "" {
+		req += "Origin: " + origin + "\r\n"
+	}
+	req += "\r\n"
+	if _, err := conn.Write([]byte(req)); err != nil {
+		t.Fatal(err)
+	}
+	_ = conn.SetReadDeadline(time.Now().Add(2 * time.Second))
+	resp, err := http.ReadResponse(bufio.NewReader(conn), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	return resp.StatusCode
+}
+
+func TestOriginRejectsForeignAndMissing(t *testing.T) {
+	s, _, _ := testServer(t)
+	ts := httptest.NewServer(http.HandlerFunc(s.Upgrade))
+	defer ts.Close()
+	addr := strings.TrimPrefix(ts.URL, "http://")
+	if got := handshakeStatus(t, addr, "https://example.org"); got != http.StatusForbidden {
+		t.Fatalf("foreign origin status = %d", got)
+	}
+	if got := handshakeStatus(t, addr, ""); got != http.StatusForbidden {
+		t.Fatalf("missing origin status = %d", got)
+	}
+}
+
+func TestMaxMessageDisconnects(t *testing.T) {
+	s, _, _ := testServer(t)
+	ts := httptest.NewServer(http.HandlerFunc(s.Upgrade))
+	defer ts.Close()
+	url := "ws" + strings.TrimPrefix(ts.URL, "http")
+	conn, c, cancel := dialWS(t, url)
+	defer conn.Close()
+	defer cancel()
+	readType(t, c, "welcome")
+	if err := wsutil.WriteClientText(conn, []byte(`{"type":"find","topic":"`+strings.Repeat("a", 9000)+`"}`)); err != nil {
+		t.Fatal(err)
+	}
+	_ = conn.SetReadDeadline(time.Now().Add(2 * time.Second))
+	for {
+		_, _, err := wsutil.ReadServerData(c)
+		if err != nil {
+			return
+		}
+	}
+}
+
+func TestFrameTokenBucket(t *testing.T) {
+	c := &client{server: &Server{}}
+	now := time.Unix(1000, 0)
+	for i := 0; i < int(frameBurst); i++ {
+		if allowed, _ := c.allowFrame(now); !allowed {
+			t.Fatalf("burst frame %d rejected", i)
+		}
+	}
+	allowed, disconnect := c.allowFrame(now)
+	if allowed || disconnect {
+		t.Fatal("11th burst frame should be dropped without disconnect")
+	}
+	for i := 1; i < frameDropDisconnect; i++ {
+		allowed, disconnect = c.allowFrame(now)
+		if i < frameDropDisconnect-1 && disconnect {
+			t.Fatalf("disconnected at drop %d", i+1)
+		}
+	}
+	if !disconnect {
+		t.Fatal("50th drop should request disconnect")
+	}
+	if allowed, _ := c.allowFrame(now.Add(time.Second)); !allowed {
+		t.Fatal("bucket should refill after a second")
+	}
+}
+
+func TestFindSkipPerSessionLimit(t *testing.T) {
+	s := &Server{findSkips: map[string][]time.Time{}}
+	now := time.Unix(1000, 0)
+	for i := 0; i < findSkipLimit; i++ {
+		if !s.allowFindSkip("session", now.Add(time.Duration(i)*time.Second)) {
+			t.Fatalf("find/skip %d rejected", i)
+		}
+	}
+	if s.allowFindSkip("session", now.Add(30*time.Second)) {
+		t.Fatal("21st find/skip in a minute should be dropped")
+	}
+	if !s.allowFindSkip("session", now.Add(2*time.Minute)) {
+		t.Fatal("old find/skip entries should prune")
+	}
+}
+
+func TestConnectionCapsReturn503(t *testing.T) {
+	t.Run("per-ip", func(t *testing.T) {
+		s, _, _ := testServer(t)
+		s.SetConnectionLimits(100, 1)
+		ts := httptest.NewServer(http.HandlerFunc(s.Upgrade))
+		defer ts.Close()
+		url := "ws" + strings.TrimPrefix(ts.URL, "http")
+		conn, c, cancel := dialWS(t, url)
+		defer conn.Close()
+		defer cancel()
+		readType(t, c, "welcome")
+		if got := handshakeStatus(t, strings.TrimPrefix(ts.URL, "http://"), "https://kahal.space"); got != http.StatusServiceUnavailable {
+			t.Fatalf("per-ip cap status = %d", got)
+		}
+	})
+	t.Run("global", func(t *testing.T) {
+		s, _, _ := testServer(t)
+		s.SetConnectionLimits(1, 100)
+		ts := httptest.NewServer(http.HandlerFunc(s.Upgrade))
+		defer ts.Close()
+		url := "ws" + strings.TrimPrefix(ts.URL, "http")
+		conn, c, cancel := dialWS(t, url)
+		defer conn.Close()
+		defer cancel()
+		readType(t, c, "welcome")
+		if got := handshakeStatus(t, strings.TrimPrefix(ts.URL, "http://"), "https://kahal.space"); got != http.StatusServiceUnavailable {
+			t.Fatalf("global cap status = %d", got)
+		}
+	})
+}
+
+func TestIdleConnectionSwept(t *testing.T) {
+	g, err := guard.New(guard.Config{TurnstileBypass: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mm := match.New()
+	ctx, cancel := context.WithCancel(context.Background())
+	s := NewServer(mm, g, 2)
+	s.idleTimeout = 60 * time.Millisecond
+	s.idleSweepPeriod = 10 * time.Millisecond
+	go s.Run(ctx)
+	defer func() { s.Close(); cancel() }()
+	ts := httptest.NewServer(http.HandlerFunc(s.Upgrade))
+	defer ts.Close()
+	url := "ws" + strings.TrimPrefix(ts.URL, "http")
+	conn, c, cancelDial := dialWS(t, url)
+	defer conn.Close()
+	defer cancelDial()
+	readType(t, c, "welcome")
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if mm.Online() == 0 {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatal("idle connection was not swept")
 }

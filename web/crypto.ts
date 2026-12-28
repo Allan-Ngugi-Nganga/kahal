@@ -4,6 +4,7 @@ export type KeyPair = CryptoKeyPair;
 
 const enc = new TextEncoder();
 const dec = new TextDecoder();
+const HKDF_INFO = enc.encode("kahal-v1");
 
 export function toB64(bytes: Uint8Array): string {
   let s = "";
@@ -21,7 +22,7 @@ export function fromB64(s: string): Uint8Array {
 export async function generateKeyPair(): Promise<KeyPair> {
   return crypto.subtle.generateKey(
     { name: "ECDH", namedCurve: "P-256" },
-    true,
+    false,
     ["deriveKey", "deriveBits"],
   ) as Promise<KeyPair>;
 }
@@ -44,40 +45,61 @@ export async function importPublicKey(rawB64: string): Promise<CryptoKey> {
 export async function deriveSessionKey(
   privateKey: CryptoKey,
   peerPublicB64: string,
+  pairId: string,
 ): Promise<CryptoKey> {
   const peer = await importPublicKey(peerPublicB64);
-  return crypto.subtle.deriveKey(
+  const shared = await crypto.subtle.deriveBits(
     { name: "ECDH", public: peer },
     privateKey,
+    256,
+  );
+  const hkdfKey = await crypto.subtle.importKey(
+    "raw",
+    shared,
+    "HKDF",
+    false,
+    ["deriveKey"],
+  );
+  return crypto.subtle.deriveKey(
+    {
+      name: "HKDF",
+      hash: "SHA-256",
+      salt: enc.encode(pairId),
+      info: HKDF_INFO,
+    },
+    hkdfKey,
     { name: "AES-GCM", length: 256 },
     false,
     ["encrypt", "decrypt"],
   );
 }
 
-// SHA-256(sorted(pubA, pubB))[:4] -> four uppercase hex characters.
+// SHA-256(sorted pubs) first 8 bytes -> 16 uppercase hex, grouped 4-4-4-4.
 export async function verificationSeal(pubA: string, pubB: string): Promise<string> {
   const ordered = [pubA, pubB].sort();
   const digest = await crypto.subtle.digest(
     "SHA-256",
     enc.encode(ordered[0] + "|" + ordered[1]),
   );
-  return Array.from(new Uint8Array(digest))
-    .slice(0, 2)
+  const hex = Array.from(new Uint8Array(digest))
+    .slice(0, 8)
     .map((b) => b.toString(16).padStart(2, "0"))
     .join("")
     .toUpperCase();
+  return `${hex.slice(0, 4)}-${hex.slice(4, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}`;
 }
 
 export async function encryptMessage(
   key: CryptoKey,
   plaintext: string,
+  counter: number,
 ): Promise<{ iv: string; data: string }> {
   const iv = crypto.getRandomValues(new Uint8Array(12));
+  const payload = enc.encode(JSON.stringify({ n: counter, t: plaintext }));
   const ct = await crypto.subtle.encrypt(
     { name: "AES-GCM", iv },
     key,
-    enc.encode(plaintext),
+    payload,
   );
   return { iv: toB64(iv), data: toB64(new Uint8Array(ct)) };
 }
@@ -86,11 +108,15 @@ export async function decryptMessage(
   key: CryptoKey,
   ivB64: string,
   dataB64: string,
-): Promise<string> {
+): Promise<{ counter: number; text: string }> {
   const plain = await crypto.subtle.decrypt(
     { name: "AES-GCM", iv: fromB64(ivB64) },
     key,
     fromB64(dataB64),
   );
-  return dec.decode(plain);
+  const parsed = JSON.parse(dec.decode(plain));
+  if (!parsed || typeof parsed.n !== "number" || !Number.isInteger(parsed.n) || parsed.n < 1 || typeof parsed.t !== "string") {
+    throw new Error("invalid payload");
+  }
+  return { counter: parsed.n, text: parsed.t };
 }

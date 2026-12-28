@@ -17,7 +17,6 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
-	"sync"
 	"time"
 	"unicode"
 )
@@ -32,17 +31,8 @@ type Guard struct {
 	cfg     Config
 	salt    [32]byte
 	trusted []*net.IPNet
-	limiter *RateLimiter
 	aho     *Aho
 	client  *http.Client
-
-	rateMu sync.Mutex
-	recent []time.Time
-
-	mu     sync.Mutex
-	owners map[uint64]string
-	flags  map[uint64]map[string]struct{}
-	muted  map[string]time.Time
 }
 
 var (
@@ -61,13 +51,9 @@ var defaultBlocked = []string{
 
 func New(cfg Config) (*Guard, error) {
 	g := &Guard{
-		cfg:     cfg,
-		limiter: NewRateLimiter(),
-		aho:     NewAho(defaultBlocked),
-		client:  &http.Client{Timeout: 5 * time.Second},
-		owners:  map[uint64]string{},
-		flags:   map[uint64]map[string]struct{}{},
-		muted:   map[string]time.Time{},
+		cfg:    cfg,
+		aho:    NewAho(defaultBlocked),
+		client: &http.Client{Timeout: 5 * time.Second},
 	}
 	if _, err := rand.Read(g.salt[:]); err != nil {
 		return nil, err
@@ -113,8 +99,8 @@ func (g *Guard) Key(clientIP string) string {
 	return hex.EncodeToString(mac.Sum(nil))
 }
 
-// Identity returns an opaque per-boot session key and a country code. The
-// country is trusted only when the immediate peer is in TrustedCIDRs; no raw
+// Identity returns an opaque per-boot session key and a country code. Proxy
+// headers are trusted only when the immediate peer is in TrustedCIDRs; no raw
 // IP is stored or logged.
 func (g *Guard) Identity(remoteAddr string, headers http.Header) (sessionKey, country string) {
 	ip := parseIP(remoteAddr)
@@ -124,10 +110,20 @@ func (g *Guard) Identity(remoteAddr string, headers http.Header) (sessionKey, co
 	}
 	country = "XX"
 	if g.isTrusted(ip) {
-		if xff := headers.Get("X-Forwarded-For"); xff != "" {
-			first := strings.TrimSpace(strings.Split(xff, ",")[0])
-			if parsed := parseIP(first); parsed != nil {
+		// Prefer Cloudflare's single client IP header when it is a valid IP.
+		if cf := parseIP(headers.Get("CF-Connecting-IP")); cf != nil {
+			clientIP = cf.String()
+		} else if xff := headers.Get("X-Forwarded-For"); xff != "" {
+			// Walk from the right, skipping hops inside our trusted proxy
+			// ranges; never trust the spoofable leftmost entry.
+			parts := strings.Split(xff, ",")
+			for i := len(parts) - 1; i >= 0; i-- {
+				parsed := parseIP(parts[i])
+				if parsed == nil || g.isTrusted(parsed) {
+					continue
+				}
 				clientIP = parsed.String()
+				break
 			}
 		}
 		cc := strings.ToUpper(strings.TrimSpace(headers.Get("CF-IPCountry")))
@@ -239,76 +235,4 @@ func isBidiControl(r rune) bool {
 		return true
 	}
 	return false
-}
-
-// MsgPerSec is the trailing one-second accepted-message count.
-func (g *Guard) MsgPerSec(now time.Time) float64 {
-	cutoff := now.Add(-time.Second)
-	g.rateMu.Lock()
-	defer g.rateMu.Unlock()
-	i := 0
-	for i < len(g.recent) && g.recent[i].Before(cutoff) {
-		i++
-	}
-	if i > 0 {
-		g.recent = append(g.recent[:0], g.recent[i:]...)
-	}
-	return float64(len(g.recent))
-}
-
-// AllowMessage applies adaptive slow-mode to a session and records the rate.
-func (g *Guard) AllowMessage(sessionKey string, now time.Time) bool {
-	rate := g.MsgPerSec(now)
-	if !g.limiter.Allow(sessionKey, now, rate) {
-		return false
-	}
-	g.rateMu.Lock()
-	g.recent = append(g.recent, now)
-	g.rateMu.Unlock()
-	return true
-}
-
-func (g *Guard) RecordMessage(id uint64, sessionKey string) {
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	if len(g.owners) > 50000 {
-		g.owners = map[uint64]string{}
-	}
-	g.owners[id] = sessionKey
-}
-
-// Flag records a distinct-session report. Five reports shadow-mute the
-// message's sender for ten minutes.
-func (g *Guard) Flag(messageID uint64, reporterKey string, now time.Time) bool {
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	set := g.flags[messageID]
-	if set == nil {
-		set = map[string]struct{}{}
-		g.flags[messageID] = set
-	}
-	set[reporterKey] = struct{}{}
-	if len(set) < 5 {
-		return false
-	}
-	owner := g.owners[messageID]
-	if owner != "" {
-		g.muted[owner] = now.Add(10 * time.Minute)
-	}
-	delete(g.flags, messageID)
-	return owner != ""
-}
-
-func (g *Guard) IsMuted(sessionKey string, now time.Time) bool {
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	until, ok := g.muted[sessionKey]
-	if !ok {
-		return false
-	}
-	if now.After(until) {
-		delete(g.muted, sessionKey)
-		return false
-	}
-	return true
 }

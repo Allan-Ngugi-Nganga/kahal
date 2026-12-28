@@ -16,9 +16,6 @@ type Telemetry = {
   countries_count: number;
   active_countries?: string[];
   top_countries?: TopCountry[];
-  cpu_pct: number;
-  ram_mb: number;
-  temp_c?: number;
   p99_ms: number;
 };
 type Config = { repo?: string; turnstile_site_key?: string };
@@ -59,6 +56,7 @@ const sendBtn = $<HTMLButtonElement>("send-btn");
 const skipBtn = $<HTMLButtonElement>("skip-btn");
 const nextBtn = $<HTMLButtonElement>("next-btn");
 const sealBtn = $<HTMLButtonElement>("seal-btn");
+const reportBtn = $<HTMLButtonElement>("report-btn");
 const passportOpen = $<HTMLButtonElement>("passport-open");
 const landingPassport = $<HTMLButtonElement>("landing-passport");
 const peerFlag = $<HTMLElement>("peer-flag");
@@ -91,7 +89,9 @@ let peerPub: string | null = null;
 let pendingPeerKey: string | null = null;
 let sessionKey: CryptoKey | null = null;
 let seal = "";
-let sealShown = false;
+let sendCounter = 0;
+let recvCounter = 0;
+let reportedThisPair = false;
 
 let messages: ChatMsg[] = [];
 let notice: Notice = null;
@@ -203,7 +203,7 @@ function updateHeader(): void {
   } else {
     peerDistance.textContent = t("chat.disconnected");
   }
-  sealBtn.textContent = seal && sealShown ? seal : t("chat.encrypted");
+  sealBtn.textContent = seal || t("chat.encrypted");
   updatePassportUI();
 }
 
@@ -255,6 +255,27 @@ function finishMatch(): void {
   }
   matchActive = false;
   matchStart = 0;
+}
+
+function makeReportButton(): HTMLButtonElement {
+  const btn = document.createElement("button");
+  btn.type = "button";
+  btn.textContent = t("chat.report");
+  btn.disabled = reportedThisPair;
+  btn.addEventListener("click", reportAndNext);
+  return btn;
+}
+
+function reportAndNext(): void {
+  if (reportedThisPair) return;
+  reportedThisPair = true;
+  reportBtn.disabled = true;
+  if (!wsSend({ type: "report" })) {
+    showToast(t("chat.connection_lost_short"));
+    return;
+  }
+  showToast(t("toast.report_received"));
+  window.setTimeout(() => { if (inChat && !ended) doNext(); }, 120);
 }
 
 function renderMessages(): void {
@@ -320,7 +341,7 @@ function renderMessages(): void {
         share.type = "button";
         share.textContent = t("chat.share_passport");
         share.addEventListener("click", () => openPassport());
-        actions.append(good, find, share);
+        actions.append(good, find, share, makeReportButton());
         const foot = document.createElement("div");
         foot.className = "endchat-footer";
         foot.append(t("chat.enjoyed") + " ");
@@ -356,7 +377,10 @@ function renderMessages(): void {
         share.type = "button";
         share.textContent = t("chat.share_passport");
         share.addEventListener("click", () => openPassport());
-        row.append(label, sep1, find, sep2, share);
+        const sep3 = document.createElement("span");
+        sep3.className = "sep";
+        sep3.textContent = "·";
+        row.append(label, sep1, find, sep2, share, sep3, makeReportButton());
       }
     } else {
       row.textContent = notice.text || (notice.kind === "searching" ? t("chat.searching_long") : "");
@@ -376,7 +400,8 @@ function clearCrypto(): void {
   peerPub = null;
   pendingPeerKey = null;
   seal = "";
-  sealShown = false;
+  sendCounter = 0;
+  recvCounter = 0;
   partnerTyping = false;
 }
 
@@ -391,6 +416,8 @@ function disableChat(): void {
 function startSearchState(): void {
   finishMatch();
   clearCrypto();
+  reportedThisPair = false;
+  reportBtn.disabled = true;
   paired = false;
   searching = true;
   peerCountry = "XX";
@@ -430,6 +457,7 @@ function showPartnerLeft(messagesCount = 0): void {
   clearCrypto();
   setComposerEnabled(false);
   ratedThisPair = false;
+  reportBtn.disabled = reportedThisPair;
   notice = { kind: "partner_left", messages: messagesCount };
   updateHeader();
   renderMessages();
@@ -438,6 +466,8 @@ function showPartnerLeft(messagesCount = 0): void {
 async function startMatch(msg: any): Promise<void> {
   finishMatch();
   clearCrypto();
+  reportedThisPair = false;
+  reportBtn.disabled = false;
   messages = [];
   partnerTyping = false;
   ratedThisPair = false;
@@ -473,16 +503,17 @@ async function startMatch(msg: any): Promise<void> {
 }
 
 async function acceptPeerKey(key: string, myPair = pairId): Promise<void> {
-  if (!paired || pairId !== myPair || !privateKey || !key) return;
+  if (!paired || pairId !== myPair || !privateKey || !key || sessionKey) return;
   peerPub = key;
   try {
-    const derived = await deriveSessionKey(privateKey, key);
+    const derived = await deriveSessionKey(privateKey, key, myPair);
     const nextSeal = await verificationSeal(myPub, key);
     // The pair may have been torn down while crypto.subtle was running.
-    if (!paired || pairId !== myPair) return;
+    if (!paired || pairId !== myPair || sessionKey) return;
     sessionKey = derived;
     seal = nextSeal;
-    sealShown = false;
+    sendCounter = 0;
+    recvCounter = 0;
     setComposerEnabled(true);
     updateHeader();
     renderMessages();
@@ -493,6 +524,7 @@ async function acceptPeerKey(key: string, myPair = pairId): Promise<void> {
 }
 
 function onKeyFrame(msg: any): void {
+  if (sessionKey) return;
   const key = typeof msg.key === "string" ? msg.key : "";
   if (!key) return;
   if (!privateKey) {
@@ -507,10 +539,12 @@ async function onMsgFrame(msg: any): Promise<void> {
   if (!key || typeof msg.iv !== "string" || typeof msg.data !== "string") return;
   const myPair = pairId;
   try {
-    const text = await decryptMessage(key, msg.iv, msg.data);
+    const decoded = await decryptMessage(key, msg.iv, msg.data);
     if (key !== sessionKey || pairId !== myPair) return;
+    if (decoded.counter <= recvCounter) return;
+    recvCounter = decoded.counter;
     partnerTyping = false;
-    messages.push({ me: false, text, ts: Date.now() });
+    messages.push({ me: false, text: decoded.text, ts: Date.now() });
     if (messages.length > 250) messages = messages.slice(-250);
     renderMessages();
   } catch {
@@ -607,9 +641,6 @@ function paintTelemetry(tData: Telemetry): void {
   $<HTMLElement>("about-pairs").textContent = String(Number(tData.active_pairs) || 0);
   $<HTMLElement>("about-countries").textContent = String(c);
   $<HTMLElement>("about-p99").textContent = (Number(tData.p99_ms) || 0).toFixed(1);
-  $<HTMLElement>("about-cpu").textContent = (Number(tData.cpu_pct) || 0).toFixed(0);
-  $<HTMLElement>("about-ram").textContent = (Number(tData.ram_mb) || 0).toFixed(0);
-  $<HTMLElement>("about-temp").textContent = tData.temp_c == null ? "--" : Number(tData.temp_c).toFixed(0);
 }
 
 function wsSend(obj: unknown): boolean {
@@ -709,7 +740,8 @@ async function sendMessage(): Promise<void> {
   input.value = "";
   stopTyping();
   try {
-    const frame = await encryptMessage(key, text);
+    sendCounter += 1;
+    const frame = await encryptMessage(key, text, sendCounter);
     if (key !== sessionKey || !paired) return;
     if (!wsSend({ type: "msg", iv: frame.iv, data: frame.data })) return;
     messages.push({ me: true, text, ts: Date.now() });
@@ -954,6 +986,7 @@ function initDialogs(): void {
   vibesOpen.addEventListener("click", openVibes);
   passportOpen.addEventListener("click", openPassport);
   landingPassport.addEventListener("click", openPassport);
+  reportBtn.addEventListener("click", reportAndNext);
   $<HTMLButtonElement>("share-btn").addEventListener("click", () => void sharePassport());
   $<HTMLButtonElement>("passport-share").addEventListener("click", () => void sharePassport());
 }
@@ -1008,10 +1041,6 @@ function init(): void {
   input.addEventListener("input", noteTyping);
   skipBtn.addEventListener("click", askSkip);
   nextBtn.addEventListener("click", askNext);
-  sealBtn.addEventListener("click", () => {
-    sealShown = !sealShown;
-    updateHeader();
-  });
   window.addEventListener("keydown", (ev) => {
     if (ev.key !== "Escape") return;
     if (document.querySelector("dialog[open]")) return;

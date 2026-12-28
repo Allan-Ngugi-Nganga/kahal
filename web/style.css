@@ -1,6 +1,6 @@
 @font-face{
   font-family:"Inter";font-style:normal;font-weight:100 900;font-display:swap;
-  src:url("/static/inter.woff2?v=0.3.6") format("woff2");
+  src:url("/static/inter.woff2?v=0.3.7") format("woff2");
 }
 :root{
   color-scheme:light dark;
@@ -71,9 +71,9 @@ a{color:var(--out)}
 .flag{width:36px;height:36px;border-radius:50%;background:var(--frame);display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:700;flex:0 0 36px;overflow:hidden;letter-spacing:.02em}
 .peer-text{min-width:0}
 .peer-name{font-weight:700;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:180px}
-.peer-sub{display:flex;align-items:center;gap:4px;color:var(--muted);font-size:11px;white-space:nowrap;margin-top:1px}
+.peer-sub{display:flex;align-items:center;flex-wrap:wrap;gap:4px;color:var(--muted);font-size:11px;white-space:normal;margin-top:1px;row-gap:1px}
 .peer-sub .dot{width:6px;height:6px;border-radius:50%;background:var(--green);display:inline-block;flex:0 0 auto}
-.seal-btn{border:0;background:transparent;padding:0;color:var(--muted);font-size:11px;text-decoration:underline;text-decoration-color:var(--border);text-underline-offset:2px}
+.seal-btn{border:0;background:transparent;padding:0;color:var(--muted);font-size:10px;letter-spacing:.01em;white-space:nowrap;text-decoration:underline;text-decoration-color:var(--border);text-underline-offset:2px}
 .header-actions{display:flex;align-items:center;gap:2px;flex:0 0 auto}
 .text-btn{border:0;background:transparent;color:var(--out);font-size:11px;font-weight:600;padding:6px 4px;white-space:nowrap}
 .icon-btn{display:inline-flex;align-items:center;justify-content:center;border:0;background:transparent;color:var(--out);font-size:19px;padding:4px 5px;line-height:1}

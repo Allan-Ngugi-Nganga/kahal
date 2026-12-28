@@ -50,7 +50,12 @@ func (c *client) readFrame(timeout time.Duration) (map[string]any, error) {
 }
 
 func dial(ctx context.Context, url string) (*client, error) {
-	conn, br, _, err := ws.DefaultDialer.Dial(ctx, url)
+	origin := os.Getenv("KAHAL_BENCH_ORIGIN")
+	if origin == "" {
+		origin = "https://kahal.space"
+	}
+	d := ws.Dialer{Header: ws.HandshakeHeaderString("Origin: " + origin + "\r\n")}
+	conn, br, _, err := d.Dial(ctx, url)
 	if err != nil {
 		return nil, err
 	}

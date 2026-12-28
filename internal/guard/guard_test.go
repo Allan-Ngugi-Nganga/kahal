@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"strings"
 	"testing"
-	"time"
 )
 
 func testGuard(t *testing.T) *Guard {
@@ -77,63 +76,6 @@ func TestAho(t *testing.T) {
 	}
 }
 
-func TestAdaptiveRateLimiter(t *testing.T) {
-	l := NewRateLimiter()
-	now := time.Unix(1000, 0)
-	if !l.Allow("k", now, 1) {
-		t.Fatal("first message should be allowed")
-	}
-	if l.Allow("k", now.Add(500*time.Millisecond), 1) {
-		t.Fatal("500ms should be within the 2s cooldown")
-	}
-	if !l.Allow("k", now.Add(2*time.Second), 1) {
-		t.Fatal("2s should refill at low rate")
-	}
-	// At 25 msg/s the cooldown becomes 5s.
-	if !l.Allow("k2", now, 25) {
-		t.Fatal("first k2 call should be allowed")
-	}
-	if l.Allow("k2", now.Add(3*time.Second), 25) {
-		t.Fatal("3s should not refill at 25 msg/s")
-	}
-	if !l.Allow("k2", now.Add(5*time.Second), 25) {
-		t.Fatal("5s should refill at 25 msg/s")
-	}
-	// At 60+ msg/s it becomes 10s.
-	if !l.Allow("k3", now, 65) {
-		t.Fatal("first k3 call should be allowed")
-	}
-	if l.Allow("k3", now.Add(9*time.Second), 65) {
-		t.Fatal("9s should not refill at 65 msg/s")
-	}
-	if !l.Allow("k3", now.Add(10*time.Second), 65) {
-		t.Fatal("10s should refill at 65 msg/s")
-	}
-}
-
-func TestShadowMute(t *testing.T) {
-	g := testGuard(t)
-	now := time.Unix(1000, 0)
-	g.RecordMessage(42, "owner")
-	for i := 0; i < 4; i++ {
-		if g.Flag(42, "reporter-"+string(rune('a'+i)), now) {
-			t.Fatal("muted after fewer than 5 distinct flags")
-		}
-	}
-	if g.IsMuted("owner", now) {
-		t.Fatal("muted after 4 flags")
-	}
-	if !g.Flag(42, "reporter-e", now) {
-		t.Fatal("fifth distinct flag should mute owner")
-	}
-	if !g.IsMuted("owner", now.Add(time.Minute)) {
-		t.Fatal("owner should be muted")
-	}
-	if g.IsMuted("owner", now.Add(11*time.Minute)) {
-		t.Fatal("mute should expire after 10m")
-	}
-}
-
 func TestIdentityCountryAndHMACKey(t *testing.T) {
 	g := testGuard(t)
 	h := http.Header{}
@@ -171,5 +113,46 @@ func BenchmarkAhoMatch(b *testing.B) {
 	b.ReportAllocs()
 	for i := 0; i < b.N; i++ {
 		a.Match(text)
+	}
+}
+
+func TestIdentityIgnoresSpoofedLeftmostXFF(t *testing.T) {
+	g, err := New(Config{TurnstileBypass: true, TrustedCIDRs: []string{"127.0.0.1/32", "172.18.0.0/16"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := http.Header{}
+	a.Set("X-Forwarded-For", "198.51.100.9, 203.0.113.7, 172.18.0.1")
+	b := http.Header{}
+	b.Set("X-Forwarded-For", "192.0.2.55, 203.0.113.7, 172.18.0.1")
+	ka, _ := g.Identity("127.0.0.1:1234", a)
+	kb, _ := g.Identity("127.0.0.1:5678", b)
+	if ka != kb {
+		t.Fatal("spoofed leftmost XFF changed session key")
+	}
+	c := http.Header{}
+	c.Set("CF-Connecting-IP", "203.0.113.7")
+	kc, _ := g.Identity("127.0.0.1:9999", c)
+	if kc != ka {
+		t.Fatal("CF-Connecting-IP should match the trusted rightmost XFF client")
+	}
+}
+
+func TestIdentityIgnoresHeadersFromUntrustedPeer(t *testing.T) {
+	g := testGuard(t)
+	a := http.Header{}
+	a.Set("CF-Connecting-IP", "203.0.113.7")
+	a.Set("X-Forwarded-For", "198.51.100.9")
+	b := http.Header{}
+	b.Set("CF-Connecting-IP", "192.0.2.55")
+	b.Set("X-Forwarded-For", "192.0.2.99")
+	ka, _ := g.Identity("198.51.100.20:1234", a)
+	kb, _ := g.Identity("198.51.100.20:9999", b)
+	if ka != kb {
+		t.Fatal("untrusted peer headers changed session key")
+	}
+	kc, _ := g.Identity("198.51.100.21:1234", a)
+	if kc == ka {
+		t.Fatal("different untrusted peers should have different keys")
 	}
 }

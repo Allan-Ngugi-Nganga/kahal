@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Kahal · Talk to a stranger</title>
 <meta name="description" content="Talk to a stranger. End-to-end encrypted in your browser. Gone when you leave.">
-<link rel="preload" href="/static/inter.woff2?v=0.3.6" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/static/style.css?v=0.3.6">
+<link rel="preload" href="/static/inter.woff2?v=0.3.7" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/static/style.css?v=0.3.7">
 </head>
 <body>
 <div id="app" class="app">
@@ -80,7 +80,7 @@
     </main>
 
     <div class="earth-glow" aria-hidden="true"></div>
-    <img id="earth" class="earth" src="/static/earth.webp?v=0.3.6" alt="" aria-hidden="true" loading="eager" fetchpriority="high" width="1672" height="193">
+    <img id="earth" class="earth" src="/static/earth.webp?v=0.3.7" alt="" aria-hidden="true" loading="eager" fetchpriority="high" width="1672" height="193">
     <footer class="landing-footer">
       <button id="about-open" class="footer-live" type="button" data-i18n="footer.live">Running live on a 35W mini-PC</button>
       <span aria-hidden="true"> · </span>
@@ -100,6 +100,7 @@
         </div>
         <div class="header-actions">
           <button id="passport-open" class="text-btn" type="button">Passport (0)</button>
+          <button id="report-btn" class="text-btn" type="button" data-i18n="chat.report">Report</button>
           <button id="share-btn" class="icon-btn" type="button" aria-label="Share" data-i18n-aria="chat.share" title="Share Passport" data-i18n-title="chat.share_passport"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h10v10"/><path d="M7 17 17 7"/></svg></button>
           <button id="next-btn" class="next-btn" type="button" data-i18n="chat.next">Next</button>
         </div>
@@ -149,15 +150,12 @@
     <div class="stat"><b id="about-pairs">0</b><span data-i18n="about.active_pairs">active pairs</span></div>
     <div class="stat"><b id="about-countries">0</b><span data-i18n="about.countries">countries</span></div>
     <div class="stat"><b id="about-p99">0</b><span data-i18n="about.p99">p99 relay ms</span></div>
-    <div class="stat"><b id="about-cpu">0</b><span data-i18n="about.cpu">CPU %</span></div>
-    <div class="stat"><b id="about-ram">0</b><span data-i18n="about.ram">RAM MB</span></div>
-    <div class="stat"><b id="about-temp">--</b><span data-i18n="about.temp">temp °C</span></div>
   </div>
   <p class="modal-copy"><a id="about-github" href="https://github.com/Allan-Ngugi-Nganga/kahal" target="_blank" rel="noopener" data-i18n="footer.github">Open-source on GitHub</a></p>
 </dialog>
 
 <div id="toast" class="toast" role="status" hidden></div>
-<script src="/static/i18n.js?v=0.3.6" defer></script>
-<script src="/static/app.js?v=0.3.6" defer></script>
+<script src="/static/i18n.js?v=0.3.7" defer></script>
+<script src="/static/app.js?v=0.3.7" defer></script>
 </body>
 </html>

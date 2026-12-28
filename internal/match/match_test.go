@@ -476,3 +476,24 @@ func BenchmarkPairRelay(b *testing.B) {
 		_ = m.RelayMsg(1, iv, ct)
 	}
 }
+
+func TestReportAfterPartnerLeftAndCleanup(t *testing.T) {
+	m := New()
+	a, b := newFake(1, "KE", "target-after-left"), newFake(2, "US", "reporter-after-left")
+	m.Connect(a)
+	m.Connect(b)
+	pair(t, m, a, b, "")
+	m.Disconnect(b.id)
+	a.next(t, "partner_left")
+	if err := m.Report(a.id); err != nil {
+		t.Fatalf("report after partner left: %v", err)
+	}
+	a.next(t, "reported")
+	if len(m.reports) == 0 {
+		t.Fatal("expected a report entry")
+	}
+	m.cleanupReports(time.Now().Add(2 * time.Hour))
+	if len(m.reports) != 0 || len(m.banUntil) != 0 {
+		t.Fatalf("cleanup left reports=%d bans=%d", len(m.reports), len(m.banUntil))
+	}
+}

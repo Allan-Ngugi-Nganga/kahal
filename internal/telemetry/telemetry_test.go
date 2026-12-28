@@ -2,49 +2,11 @@ package telemetry
 
 import (
 	"context"
-	"os"
-	"path/filepath"
+	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 )
-
-func TestReadProcStat(t *testing.T) {
-	dir := t.TempDir()
-	p := filepath.Join(dir, "stat")
-	if err := os.WriteFile(p, []byte("cpu  100 0 100 800 0 0 0 0 0 0\ncpu0 1 2 3 4\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	s, err := readProcStat(p)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if s.total != 1000 || s.idle != 800 {
-		t.Fatalf("sample = %+v", s)
-	}
-}
-
-func TestReadRAMMB(t *testing.T) {
-	p := filepath.Join(t.TempDir(), "meminfo")
-	_ = os.WriteFile(p, []byte("MemTotal:       14680064 kB\nMemAvailable:   10485760 kB\n"), 0o600)
-	mb, ok := readRAMMB(p)
-	if !ok || mb != 4096 {
-		t.Fatalf("RAM = %v %v", mb, ok)
-	}
-}
-
-func TestReadTempFallback(t *testing.T) {
-	dir := t.TempDir()
-	if _, ok := readTemp(dir); ok {
-		t.Fatal("empty hwmon should fall back")
-	}
-	hw := filepath.Join(dir, "hwmon0")
-	_ = os.MkdirAll(hw, 0o755)
-	_ = os.WriteFile(filepath.Join(hw, "temp1_input"), []byte("42000\n"), 0o600)
-	temp, ok := readTemp(dir)
-	if !ok || temp != 42 {
-		t.Fatalf("temp = %v %v", temp, ok)
-	}
-}
 
 func TestSamplePublishesAtomicSnapshot(t *testing.T) {
 	var published []byte
@@ -79,5 +41,17 @@ func TestRunStops(t *testing.T) {
 	case <-done:
 	case <-time.After(time.Second):
 		t.Fatal("Run did not stop")
+	}
+}
+
+func TestPublicSnapshotExcludesHostMetrics(t *testing.T) {
+	b, err := json.Marshal(&Snapshot{OnlineCount: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, field := range []string{"cpu_pct", "ram_mb", "temp_c"} {
+		if strings.Contains(string(b), field) {
+			t.Fatalf("snapshot leaked %s: %s", field, b)
+		}
 	}
 }

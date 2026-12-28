@@ -13,6 +13,7 @@ import (
 	"net"
 	"net/http"
 	"runtime"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"syscall"
@@ -25,7 +26,27 @@ import (
 	"github.com/Allan-Ngugi-Nganga/kahal/internal/match"
 )
 
-const sendQueueSize = 16
+const (
+	sendQueueSize        = 16
+	maxMessageSize       = 8 << 10
+	frameRate            = 5.0
+	frameBurst           = 10.0
+	frameDropDisconnect  = 50
+	findSkipLimit        = 20
+	findSkipWindow       = time.Minute
+	defaultMaxConn       = 5000
+	defaultMaxConnPerIP  = 8
+	defaultIdleTimeout   = 10 * time.Minute
+	defaultIdleSweep     = 30 * time.Second
+	defaultAllowedOrigin = "https://kahal.space"
+)
+
+// ConfigureLimits installs the websocket frame and message caps. Call once at
+// process startup before accepting connections.
+func ConfigureLimits() {
+	wsutil.SetMaxMessageSize(maxMessageSize)
+	wsutil.SetMaxFrameSize(maxMessageSize)
+}
 
 type pollLoop interface {
 	add(*client) error
@@ -43,6 +64,18 @@ type Server struct {
 
 	mu      sync.RWMutex
 	clients map[int]*client
+
+	allowedOrigins map[string]struct{}
+	maxConn        int
+	maxConnPerIP   int
+	pendingTotal   int
+	pendingByKey   map[string]int
+
+	findMu    sync.Mutex
+	findSkips map[string][]time.Time
+
+	idleTimeout     time.Duration
+	idleSweepPeriod time.Duration
 
 	nextID    atomic.Uint64
 	slowDrops atomic.Uint64
@@ -69,6 +102,37 @@ type client struct {
 	readMu     sync.Mutex
 	writeMu    sync.Mutex
 	removeOnce sync.Once
+
+	lastActivity atomic.Int64
+	frameTokens  float64
+	frameLast    time.Time
+	frameDrops   int
+}
+
+func (c *client) touch() {
+	c.lastActivity.Store(time.Now().UnixNano())
+}
+
+// allowFrame applies a 5 frames/sec token bucket with a burst of 10. Frames
+// over the budget are dropped; the 50th drop requests a disconnect.
+func (c *client) allowFrame(now time.Time) (allowed, disconnect bool) {
+	if c.frameLast.IsZero() {
+		c.frameLast = now
+		c.frameTokens = frameBurst
+	}
+	if elapsed := now.Sub(c.frameLast).Seconds(); elapsed > 0 {
+		c.frameTokens += elapsed * frameRate
+		if c.frameTokens > frameBurst {
+			c.frameTokens = frameBurst
+		}
+		c.frameLast = now
+	}
+	if c.frameTokens >= 1 {
+		c.frameTokens--
+		return true, false
+	}
+	c.frameDrops++
+	return false, c.frameDrops >= frameDropDisconnect
 }
 
 func NewServer(m *match.Matchmaker, g *guard.Guard, workers int) *Server {
@@ -83,10 +147,17 @@ func NewServer(m *match.Matchmaker, g *guard.Guard, workers int) *Server {
 	}
 	s := &Server{
 		match: m, guard: g, workers: workers,
-		clients:  make(map[int]*client),
-		writerIn: make(chan *client, 2048),
-		cleanup:  make(chan *client, 512),
-		stop:     make(chan struct{}),
+		clients:         make(map[int]*client),
+		allowedOrigins:  map[string]struct{}{defaultAllowedOrigin: {}},
+		maxConn:         defaultMaxConn,
+		maxConnPerIP:    defaultMaxConnPerIP,
+		pendingByKey:    make(map[string]int),
+		findSkips:       make(map[string][]time.Time),
+		idleTimeout:     defaultIdleTimeout,
+		idleSweepPeriod: defaultIdleSweep,
+		writerIn:        make(chan *client, 2048),
+		cleanup:         make(chan *client, 512),
+		stop:            make(chan struct{}),
 	}
 	s.loop = newLoop(s, workers)
 	for i := 0; i < workers; i++ {
@@ -96,7 +167,140 @@ func NewServer(m *match.Matchmaker, g *guard.Guard, workers int) *Server {
 	return s
 }
 
-func (s *Server) Run(ctx context.Context) { s.loop.run(ctx) }
+func (s *Server) SetAllowedOrigins(origins []string) {
+	m := make(map[string]struct{}, len(origins))
+	for _, origin := range origins {
+		origin = strings.TrimSpace(origin)
+		if origin != "" {
+			m[origin] = struct{}{}
+		}
+	}
+	if len(m) == 0 {
+		m[defaultAllowedOrigin] = struct{}{}
+	}
+	s.mu.Lock()
+	s.allowedOrigins = m
+	s.mu.Unlock()
+}
+
+func (s *Server) SetConnectionLimits(maxConn, maxPerIP int) {
+	s.mu.Lock()
+	if maxConn > 0 {
+		s.maxConn = maxConn
+	}
+	if maxPerIP > 0 {
+		s.maxConnPerIP = maxPerIP
+	}
+	s.mu.Unlock()
+}
+
+func (s *Server) originAllowed(origin string) bool {
+	s.mu.RLock()
+	_, ok := s.allowedOrigins[origin]
+	s.mu.RUnlock()
+	return ok
+}
+
+func (s *Server) reserveConnection(sessionKey string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.maxConn > 0 && len(s.clients)+s.pendingTotal >= s.maxConn {
+		return false
+	}
+	if s.maxConnPerIP > 0 {
+		count := s.pendingByKey[sessionKey]
+		for _, c := range s.clients {
+			if c.sessionKey == sessionKey {
+				count++
+			}
+		}
+		if count >= s.maxConnPerIP {
+			return false
+		}
+	}
+	s.pendingTotal++
+	s.pendingByKey[sessionKey]++
+	return true
+}
+
+func (s *Server) cancelReservation(sessionKey string) {
+	s.mu.Lock()
+	s.pendingTotal--
+	if n := s.pendingByKey[sessionKey] - 1; n <= 0 {
+		delete(s.pendingByKey, sessionKey)
+	} else {
+		s.pendingByKey[sessionKey] = n
+	}
+	s.mu.Unlock()
+}
+
+func (s *Server) registerClient(c *client) {
+	s.mu.Lock()
+	s.clients[c.fd] = c
+	s.pendingTotal--
+	if n := s.pendingByKey[c.sessionKey] - 1; n <= 0 {
+		delete(s.pendingByKey, c.sessionKey)
+	} else {
+		s.pendingByKey[c.sessionKey] = n
+	}
+	s.mu.Unlock()
+}
+
+func (s *Server) allowFindSkip(sessionKey string, now time.Time) bool {
+	if sessionKey == "" {
+		sessionKey = "unknown"
+	}
+	cutoff := now.Add(-findSkipWindow)
+	s.findMu.Lock()
+	defer s.findMu.Unlock()
+	list := s.findSkips[sessionKey]
+	i := 0
+	for i < len(list) && !list[i].After(cutoff) {
+		i++
+	}
+	list = list[i:]
+	if len(list) >= findSkipLimit {
+		s.findSkips[sessionKey] = list
+		return false
+	}
+	list = append(list, now)
+	s.findSkips[sessionKey] = list
+	if len(s.findSkips) > 50000 {
+		for key, times := range s.findSkips {
+			if len(times) == 0 || times[len(times)-1].Before(cutoff) {
+				delete(s.findSkips, key)
+			}
+		}
+	}
+	return true
+}
+
+func (s *Server) idleLoop(ctx context.Context) {
+	ticker := time.NewTicker(s.idleSweepPeriod)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-s.stop:
+			return
+		case <-ticker.C:
+			now := time.Now().UnixNano()
+			limit := s.idleTimeout.Nanoseconds()
+			for _, c := range s.snapshotClients() {
+				last := c.lastActivity.Load()
+				if last > 0 && now-last > limit {
+					s.removeClient(c, true)
+				}
+			}
+		}
+	}
+}
+
+func (s *Server) Run(ctx context.Context) {
+	go s.idleLoop(ctx)
+	s.loop.run(ctx)
+}
 
 func (s *Server) Close() {
 	s.Shutdown("server closing")
@@ -175,10 +379,17 @@ func (c *client) writeRaw(frame []byte) error {
 type clientRW struct{ c *client }
 
 func (w clientRW) Read(p []byte) (int, error) {
+	var n int
+	var err error
 	if w.c.br != nil {
-		return w.c.br.Read(p)
+		n, err = w.c.br.Read(p)
+	} else {
+		n, err = w.c.conn.Read(p)
 	}
-	return w.c.conn.Read(p)
+	if n > 0 {
+		w.c.touch()
+	}
+	return n, err
 }
 
 func (w clientRW) Write(p []byte) (int, error) {
@@ -233,12 +444,27 @@ func (s *Server) cleanupWorker() {
 
 // Upgrade is the /ws HTTP handler.
 func (s *Server) Upgrade(w http.ResponseWriter, r *http.Request) {
+	origin := strings.TrimSpace(r.Header.Get("Origin"))
+	if !s.originAllowed(origin) {
+		http.Error(w, "origin not allowed", http.StatusForbidden)
+		return
+	}
+	sessionKey, country := s.guard.Identity(r.RemoteAddr, r.Header)
+	if !s.reserveConnection(sessionKey) {
+		http.Error(w, "connection limit reached", http.StatusServiceUnavailable)
+		return
+	}
+	reserved := true
+	defer func() {
+		if reserved {
+			s.cancelReservation(sessionKey)
+		}
+	}()
 	token := r.URL.Query().Get("token")
 	if err := s.guard.VerifyTurnstile(r.Context(), token); err != nil {
 		http.Error(w, "turnstile verification failed", http.StatusForbidden)
 		return
 	}
-	sessionKey, country := s.guard.Identity(r.RemoteAddr, r.Header)
 	conn, bufrw, _, err := ws.UpgradeHTTP(r, w)
 	if err != nil {
 		return
@@ -253,12 +479,12 @@ func (s *Server) Upgrade(w http.ResponseWriter, r *http.Request) {
 		country: country, sessionKey: sessionKey,
 		send: make(chan []byte, sendQueueSize),
 	}
+	c.touch()
 	if bufrw != nil {
 		c.br = bufrw.Reader
 	}
-	s.mu.Lock()
-	s.clients[fd] = c
-	s.mu.Unlock()
+	s.registerClient(c)
+	reserved = false
 	s.match.Connect(c)
 	s.sendJSON(c, map[string]any{
 		"type": "welcome", "id": c.id, "country": c.country,
@@ -361,6 +587,14 @@ func (s *Server) handleReady(c *client, closeOnTimeout bool) {
 		return
 	}
 	if op == ws.OpText || op == ws.OpBinary {
+		allowed, disconnect := c.allowFrame(time.Now())
+		if disconnect {
+			s.removeClient(c, true)
+			return
+		}
+		if !allowed {
+			return
+		}
 		s.handleMessage(c, data)
 	}
 }
@@ -383,6 +617,9 @@ func (s *Server) handleMessage(c *client, raw []byte) {
 	var err error
 	switch in.Type {
 	case "find":
+		if !s.allowFindSkip(c.sessionKey, time.Now()) {
+			return
+		}
 		err = s.match.Find(c.id, in.Topic)
 	case "key":
 		err = s.match.RelayKey(c.id, in.Key)
@@ -398,6 +635,9 @@ func (s *Server) handleMessage(c *client, raw []byte) {
 	case "typing":
 		err = s.match.RelayTyping(c.id, in.Typing)
 	case "skip":
+		if !s.allowFindSkip(c.sessionKey, time.Now()) {
+			return
+		}
 		err = s.match.Skip(c.id)
 	case "report":
 		err = s.match.Report(c.id)

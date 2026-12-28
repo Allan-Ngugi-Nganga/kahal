@@ -30,7 +30,7 @@ import (
 	"github.com/Allan-Ngugi-Nganga/kahal/web"
 )
 
-var version = "0.3.6"
+var version = "0.3.7"
 
 const repoURL = "https://github.com/Allan-Ngugi-Nganga/kahal"
 
@@ -57,6 +57,7 @@ func main() {
 		fmt.Printf("kahal v%s\n", version)
 		return
 	}
+	ws.ConfigureLimits()
 	boot := time.Now().UTC()
 	endsAt := boot.Add(48 * time.Hour)
 	var shutdownAt time.Time
@@ -93,7 +94,10 @@ func main() {
 	turnstileSiteKey := os.Getenv("KAHAL_TURNSTILE_SITE_KEY")
 
 	mm := match.New()
+	go mm.RunCleanup(ctx)
 	wsSrv := ws.NewServer(mm, g, *workers)
+	wsSrv.SetAllowedOrigins(splitCSV(os.Getenv("KAHAL_ALLOWED_ORIGINS")))
+	wsSrv.SetConnectionLimits(envInt("KAHAL_MAX_CONN", 5000), envInt("KAHAL_MAX_CONN_PER_IP", 8))
 	go wsSrv.Run(ctx)
 
 	tel := telemetry.New(telemetry.Sources{
@@ -157,6 +161,7 @@ func main() {
 	public.HandleFunc("/static/i18n.js", asset("static/i18n.js", "application/javascript; charset=utf-8"))
 	public.HandleFunc("/static/earth.webp", asset("static/earth.webp", "image/webp"))
 	public.HandleFunc("/static/inter.woff2", asset("static/inter.woff2", "font/woff2"))
+	public.HandleFunc("/static/postmortem.css", asset("static/postmortem.css", "text/css; charset=utf-8"))
 	public.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		if ended.Load() {
 			servePostmortem(w, pm, postmortemData{
@@ -212,8 +217,8 @@ func main() {
 		_, _ = w.Write([]byte("ok\n"))
 	})
 
-	pubSrv := &http.Server{Addr: *addr, Handler: public, ReadHeaderTimeout: 5 * time.Second}
-	adminSrv := &http.Server{Addr: *adminAddr, Handler: admin, ReadHeaderTimeout: 5 * time.Second}
+	pubSrv := &http.Server{Addr: *addr, Handler: securityHeaders(public), ReadHeaderTimeout: 5 * time.Second}
+	adminSrv := &http.Server{Addr: *adminAddr, Handler: securityHeaders(admin), ReadHeaderTimeout: 5 * time.Second}
 	pubLn, err := net.Listen("tcp", *addr)
 	if err != nil {
 		log.Fatalf("kahal: listen %s: %v", *addr, err)
@@ -302,6 +307,27 @@ func splitCSV(s string) []string {
 		}
 	}
 	return out
+}
+
+func envInt(name string, fallback int) int {
+	v, err := strconv.Atoi(strings.TrimSpace(os.Getenv(name)))
+	if err != nil || v <= 0 {
+		return fallback
+	}
+	return v
+}
+
+func securityHeaders(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h := w.Header()
+		h.Set("Content-Security-Policy", "default-src 'none'; script-src 'self' https://challenges.cloudflare.com; frame-src https://challenges.cloudflare.com; connect-src 'self' https://challenges.cloudflare.com; style-src 'self'; img-src 'self' data: blob:; font-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+		h.Set("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
+		h.Set("X-Content-Type-Options", "nosniff")
+		h.Set("Referrer-Policy", "no-referrer")
+		h.Set("Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=()")
+		h.Set("Cross-Origin-Opener-Policy", "same-origin")
+		next.ServeHTTP(w, r)
+	})
 }
 
 func countriesString(m map[string]int) string {
