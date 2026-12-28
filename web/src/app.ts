@@ -376,6 +376,7 @@ function startFind(topic: string): void {
   if (!TOPICS.has(topic)) topic = "";
   lastTopic = topic;
   landing.hidden = true;
+  document.body.classList.add("in-chat");
   chatView.hidden = false;
   inChat = true;
   startSearchState();

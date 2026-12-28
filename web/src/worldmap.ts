@@ -75,6 +75,8 @@ export function initWorldMap(el: HTMLCanvasElement): void {
   resize();
   window.addEventListener("resize", resize);
   window.addEventListener("orientationchange", resize);
+  window.addEventListener("load", () => { resize(); draw(performance.now()); });
+  setTimeout(() => { resize(); draw(performance.now()); }, 350);
   document.addEventListener("visibilitychange", () => { if (!document.hidden) { resize(); draw(performance.now()); } });
   matchMedia("(prefers-color-scheme: dark)").addEventListener?.("change", resize);
   let last = 0;
