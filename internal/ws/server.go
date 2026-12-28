@@ -5,11 +5,11 @@ package ws
 
 import (
 	"bufio"
+	"bytes"
 	"context"
-	"crypto/rand"
 	"encoding/json"
+	"errors"
 	"fmt"
-	"math/big"
 	"net"
 	"net/http"
 	"runtime"
@@ -22,7 +22,7 @@ import (
 	"github.com/gobwas/ws/wsutil"
 
 	"github.com/Allan-Ngugi-Nganga/kahal/internal/guard"
-	"github.com/Allan-Ngugi-Nganga/kahal/internal/hub"
+	"github.com/Allan-Ngugi-Nganga/kahal/internal/match"
 )
 
 const sendQueueSize = 16
@@ -35,7 +35,7 @@ type pollLoop interface {
 }
 
 type Server struct {
-	hub   *hub.Hub
+	match *match.Matchmaker
 	guard *guard.Guard
 
 	workers int
@@ -44,11 +44,12 @@ type Server struct {
 	mu      sync.RWMutex
 	clients map[int]*client
 
-	nextID   atomic.Uint64
-	writerIn chan *client
-	cleanup  chan *client
-	stop     chan struct{}
-	stopOnce sync.Once
+	nextID    atomic.Uint64
+	slowDrops atomic.Uint64
+	writerIn  chan *client
+	cleanup   chan *client
+	stop      chan struct{}
+	stopOnce  sync.Once
 }
 
 type client struct {
@@ -58,7 +59,6 @@ type client struct {
 	br     *bufio.Reader
 	fd     int
 
-	handle     string
 	country    string
 	sessionKey string
 
@@ -71,19 +71,18 @@ type client struct {
 	removeOnce sync.Once
 }
 
-func NewServer(h *hub.Hub, g *guard.Guard, workers int) *Server {
-	if h == nil {
-		h = hub.New(nil)
+func NewServer(m *match.Matchmaker, g *guard.Guard, workers int) *Server {
+	if m == nil {
+		m = match.New()
 	}
 	if g == nil {
-		// Callers should pass a guard; this keeps tests simple.
 		g, _ = guard.New(guard.Config{TurnstileBypass: true})
 	}
 	if workers <= 0 {
 		workers = runtime.GOMAXPROCS(0) * 2
 	}
 	s := &Server{
-		hub: h, guard: g, workers: workers,
+		match: m, guard: g, workers: workers,
 		clients:  make(map[int]*client),
 		writerIn: make(chan *client, 2048),
 		cleanup:  make(chan *client, 512),
@@ -97,9 +96,7 @@ func NewServer(h *hub.Hub, g *guard.Guard, workers int) *Server {
 	return s
 }
 
-func (s *Server) Run(ctx context.Context) {
-	s.loop.run(ctx)
-}
+func (s *Server) Run(ctx context.Context) { s.loop.run(ctx) }
 
 func (s *Server) Close() {
 	s.Shutdown("server closing")
@@ -107,17 +104,30 @@ func (s *Server) Close() {
 	s.loop.close()
 }
 
-func (c *client) ID() uint64                { return c.id }
-func (c *client) Country() string           { return c.country }
-func (s *Server) Connections() int          { return s.hub.PeerCount() }
-func (s *Server) Countries() map[string]int { return s.hub.Countries() }
+func (c *client) ID() uint64         { return c.id }
+func (c *client) Country() string    { return c.country }
+func (c *client) SessionKey() string { return c.sessionKey }
 
-// Send enqueues a pre-framed WebSocket packet. A full queue drops the client
-// immediately and reports false so the hub can count slow-consumer drops.
-func (c *client) Send(frame []byte) bool {
+func (s *Server) Connections() int              { return s.match.Online() }
+func (s *Server) SlowDrops() uint64             { return s.slowDrops.Load() }
+func (s *Server) Matchmaker() *match.Matchmaker { return s.match }
+
+// frameText wraps a raw JSON payload once into a WebSocket text frame.
+func frameText(payload []byte) []byte {
+	var buf bytes.Buffer
+	_ = ws.WriteFrame(&buf, ws.NewFrame(ws.OpText, true, payload))
+	out := make([]byte, buf.Len())
+	copy(out, buf.Bytes())
+	return out
+}
+
+// Send frames a raw JSON payload and enqueues it. A full queue drops the
+// client immediately and reports false.
+func (c *client) Send(payload []byte) bool {
 	if c.closed.Load() {
 		return false
 	}
+	frame := frameText(payload)
 	select {
 	case c.send <- frame:
 		if c.queued.CompareAndSwap(0, 1) {
@@ -128,6 +138,7 @@ func (c *client) Send(frame []byte) bool {
 		}
 		return true
 	default:
+		c.server.slowDrops.Add(1)
 		c.dropSlow()
 		return false
 	}
@@ -135,8 +146,7 @@ func (c *client) Send(frame []byte) bool {
 
 func (c *client) dropSlow() {
 	if c.closed.CompareAndSwap(false, true) {
-		// Do not close the fd here: hub.fanout may hold a shard lock, and
-		// closing/reusing the fd before epoll Del can race with a new socket.
+		// Do not close the fd here: Send may run while a match lock is held.
 		// The cleanup worker removes it from epoll first, then closes it.
 		select {
 		case c.server.cleanup <- c:
@@ -240,7 +250,7 @@ func (s *Server) Upgrade(w http.ResponseWriter, r *http.Request) {
 	}
 	c := &client{
 		server: s, id: s.nextID.Add(1), conn: conn, fd: fd,
-		handle: randomHandle(), country: country, sessionKey: sessionKey,
+		country: country, sessionKey: sessionKey,
 		send: make(chan []byte, sendQueueSize),
 	}
 	if bufrw != nil {
@@ -249,13 +259,10 @@ func (s *Server) Upgrade(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	s.clients[fd] = c
 	s.mu.Unlock()
-
+	s.match.Connect(c)
 	s.sendJSON(c, map[string]any{
-		"type": "welcome", "id": c.id, "handle": c.handle, "country": c.country,
+		"type": "welcome", "id": c.id, "country": c.country,
 	})
-	if backlog := s.hub.Join(c); len(backlog) > 0 {
-		c.Send(backlog)
-	}
 	if err := s.loop.add(c); err != nil {
 		s.removeClient(c, false)
 	}
@@ -289,7 +296,7 @@ func (s *Server) sendJSON(c *client, v any) {
 	if err != nil {
 		return
 	}
-	c.Send(hub.FrameText(payload))
+	c.Send(payload)
 }
 
 func (s *Server) clientByFD(fd int) *client {
@@ -297,6 +304,32 @@ func (s *Server) clientByFD(fd int) *client {
 	c := s.clients[fd]
 	s.mu.RUnlock()
 	return c
+}
+
+func (s *Server) snapshotClients() []*client {
+	s.mu.RLock()
+	out := make([]*client, 0, len(s.clients))
+	for _, c := range s.clients {
+		out = append(out, c)
+	}
+	s.mu.RUnlock()
+	return out
+}
+
+// BroadcastRaw sends one raw JSON payload to all connected peers.
+func (s *Server) BroadcastRaw(payload []byte) {
+	for _, c := range s.snapshotClients() {
+		c.Send(payload)
+	}
+}
+
+// BroadcastJSON marshals one application frame and sends it to every peer.
+func (s *Server) BroadcastJSON(v any) {
+	payload, err := json.Marshal(v)
+	if err != nil {
+		return
+	}
+	s.BroadcastRaw(payload)
 }
 
 // handleReady is called by a worker when epoll reports fd readable. It reads
@@ -334,44 +367,62 @@ func (s *Server) handleReady(c *client, closeOnTimeout bool) {
 
 func (s *Server) handleMessage(c *client, raw []byte) {
 	var in struct {
-		Type string `json:"type"`
-		Body string `json:"body"`
-		ID   uint64 `json:"id"`
+		Type       string          `json:"type"`
+		Topic      string          `json:"topic"`
+		Key        json.RawMessage `json:"key"`
+		IV         string          `json:"iv"`
+		Data       string          `json:"data"`
+		Ciphertext string          `json:"ciphertext"`
+		CT         string          `json:"ct"`
+		Typing     bool            `json:"typing"`
 	}
 	if err := json.Unmarshal(raw, &in); err != nil {
 		return
 	}
-	now := time.Now()
+	var err error
 	switch in.Type {
-	case "flag":
-		if in.ID != 0 {
-			s.guard.Flag(in.ID, c.sessionKey, now)
+	case "find":
+		err = s.match.Find(c.id, in.Topic)
+	case "key":
+		err = s.match.RelayKey(c.id, in.Key)
+	case "msg":
+		data := in.Data
+		if data == "" {
+			data = in.Ciphertext
 		}
-		return
-	case "message":
+		if data == "" {
+			data = in.CT
+		}
+		err = s.match.RelayMsg(c.id, in.IV, data)
+	case "typing":
+		err = s.match.RelayTyping(c.id, in.Typing)
+	case "skip":
+		err = s.match.Skip(c.id)
+	case "report":
+		err = s.match.Report(c.id)
 	default:
 		return
 	}
-	if s.guard.IsMuted(c.sessionKey, now) {
-		return
-	}
-	text, err := s.guard.Sanitize(in.Body)
 	if err != nil {
-		s.sendJSON(c, map[string]any{"type": "error", "message": err.Error()})
-		return
+		s.sendError(c, err)
 	}
-	if !s.guard.AllowMessage(c.sessionKey, now) {
-		s.sendJSON(c, map[string]any{"type": "error", "message": "slow mode: wait a moment between messages"})
-		return
+}
+
+func (s *Server) sendError(c *client, err error) {
+	msg := err.Error()
+	switch {
+	case errors.Is(err, match.ErrShadowBanned):
+		msg = "Matching is temporarily unavailable. Try again later."
+	case errors.Is(err, match.ErrNotPaired):
+		msg = "You are not in a chat."
+	case errors.Is(err, match.ErrInvalidTopic):
+		msg = "Unknown topic."
+	case errors.Is(err, match.ErrFrameTooLarge):
+		msg = "Frame is too large."
+	case errors.Is(err, match.ErrBadFrame):
+		msg = "Invalid frame."
 	}
-	id, err := s.hub.Publish(context.Background(), hub.Message{
-		Handle: c.handle, Country: c.country, Text: text, TS: now.UnixMilli(),
-	})
-	if err != nil {
-		s.sendJSON(c, map[string]any{"type": "error", "message": "chat is busy, try again"})
-		return
-	}
-	s.guard.RecordMessage(id, c.sessionKey)
+	s.sendJSON(c, map[string]any{"type": "error", "message": msg})
 }
 
 func (s *Server) removeClient(c *client, sendClose bool) {
@@ -386,42 +437,21 @@ func (s *Server) removeClient(c *client, sendClose bool) {
 		// Remove from epoll before closing the fd so a new socket cannot reuse
 		// the number and be accidentally deregistered by a delayed Del.
 		s.loop.remove(c)
+		s.match.Disconnect(c.id)
 		if sendClose && c.writeMu.TryLock() {
 			_ = c.conn.SetWriteDeadline(time.Now().Add(300 * time.Millisecond))
-			// Best effort close frame; the connection is closing either way.
 			_ = ws.WriteFrame(c.conn, ws.NewCloseFrame(ws.NewCloseFrameBody(ws.StatusGoingAway, "kahal closing")))
 			c.writeMu.Unlock()
 		}
 		_ = c.conn.Close()
-		s.hub.Leave(c.id)
 	})
 }
 
 // Shutdown sends a final system frame and close frames to every connection.
-// The HTTP post-mortem page is served by the main handler after this returns.
 func (s *Server) Shutdown(reason string) {
-	s.hub.BroadcastSystem(reason)
+	s.BroadcastJSON(map[string]any{"type": "system", "message": reason, "ts": time.Now().UnixMilli()})
 	time.Sleep(150 * time.Millisecond)
-	s.mu.RLock()
-	clients := make([]*client, 0, len(s.clients))
-	for _, c := range s.clients {
-		clients = append(clients, c)
-	}
-	s.mu.RUnlock()
-	for _, c := range clients {
+	for _, c := range s.snapshotClients() {
 		s.removeClient(c, true)
 	}
 }
-
-var adjectives = []string{"cobalt", "silent", "amber", "swift", "north", "lunar", "iron", "pale", "vivid", "quiet"}
-var animals = []string{"otter", "heron", "fox", "wolf", "lynx", "finch", "whale", "moth", "ibis", "panda"}
-
-func randomHandle() string {
-	ai, _ := rand.Int(rand.Reader, big.NewInt(int64(len(adjectives))))
-	ni, _ := rand.Int(rand.Reader, big.NewInt(int64(len(animals))))
-	num, _ := rand.Int(rand.Reader, big.NewInt(90))
-	return fmt.Sprintf("%s-%s-%02d", adjectives[ai.Int64()], animals[ni.Int64()], 10+num.Int64())
-}
-
-func (s *Server) SlowDrops() uint64 { return s.hub.SlowDrops() }
-func (s *Server) Hub() *hub.Hub     { return s.hub }

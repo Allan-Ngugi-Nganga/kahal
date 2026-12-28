@@ -23,8 +23,8 @@ func TestFrontendBudget(t *testing.T) {
 	if err := w.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if gz.Len() >= 15*1024 {
-		t.Fatalf("frontend gzip = %d bytes, budget is 15360", gz.Len())
+	if gz.Len() >= 12*1024 {
+		t.Fatalf("frontend gzip = %d bytes, budget is 12288", gz.Len())
 	}
 }
 

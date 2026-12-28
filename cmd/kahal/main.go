@@ -1,4 +1,4 @@
-// Command kahal is a zero-persistence, single-binary ephemeral chat server.
+// Command kahal is a zero-persistence, single-binary ephemeral 1-to-1 E2EE chat server.
 package main
 
 import (
@@ -24,21 +24,21 @@ import (
 	"time"
 
 	"github.com/Allan-Ngugi-Nganga/kahal/internal/guard"
-	"github.com/Allan-Ngugi-Nganga/kahal/internal/hub"
+	"github.com/Allan-Ngugi-Nganga/kahal/internal/match"
 	"github.com/Allan-Ngugi-Nganga/kahal/internal/telemetry"
 	"github.com/Allan-Ngugi-Nganga/kahal/internal/ws"
 	"github.com/Allan-Ngugi-Nganga/kahal/web"
 )
 
-var version = "0.1.0"
+var version = "0.2.0"
 
 const repoURL = "https://github.com/Allan-Ngugi-Nganga/kahal"
 
 type postmortemData struct {
 	Reason      string
 	Connections int
+	ActivePairs int
 	Messages    uint64
-	PeakRate    string
 	P99MS       float64
 	Uptime      string
 	Countries   string
@@ -92,18 +92,17 @@ func main() {
 	}
 	turnstileSiteKey := os.Getenv("KAHAL_TURNSTILE_SITE_KEY")
 
-	h := hub.New(hub.NewMemoryBroker(8192))
-	go h.Run(ctx)
-	wsSrv := ws.NewServer(h, g, *workers)
+	mm := match.New()
+	wsSrv := ws.NewServer(mm, g, *workers)
 	go wsSrv.Run(ctx)
 
 	tel := telemetry.New(telemetry.Sources{
-		Connections: wsSrv.Connections,
-		MsgPerSec:   h.MsgPerSec,
-		P99MS:       h.P99MS,
-		Countries:   wsSrv.Countries,
+		Online:    wsSrv.Connections,
+		Pairs:     mm.ActivePairs,
+		Countries: mm.CountriesCount,
+		P99MS:     mm.P99MS,
 	}, func(_ string, payload []byte) {
-		h.BroadcastPayload(payload)
+		wsSrv.BroadcastRaw(payload)
 	})
 	go tel.Run(ctx)
 
@@ -113,6 +112,7 @@ func main() {
 	}
 	var ended atomic.Bool
 	var finalConnections atomic.Int64
+	var finalPairs atomic.Int64
 
 	public := http.NewServeMux()
 	public.HandleFunc("/ws", func(w http.ResponseWriter, r *http.Request) {
@@ -126,6 +126,10 @@ func main() {
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(map[string]any{"status": "ok", "time": time.Now().UTC().Format(time.RFC3339)})
 	})
+	public.HandleFunc("/telemetry", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(tel.Snapshot())
+	})
 	public.HandleFunc("/config", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		cfg := map[string]any{
@@ -133,6 +137,7 @@ func main() {
 			"turnstile_site_key": turnstileSiteKey,
 			"repo":               repoURL,
 			"version":            version,
+			"topics":             []string{"", "late-night", "builders", "music", "tech", "vent"},
 		}
 		if !shutdownAt.IsZero() {
 			cfg["shutdown_at"] = shutdownAt.Format(time.RFC3339)
@@ -146,12 +151,12 @@ func main() {
 			servePostmortem(w, pm, postmortemData{
 				Reason:      "Kahal has reached the end of its 48-hour public test. The server is still here only to serve this summary.",
 				Connections: int(finalConnections.Load()),
-				Messages:    h.MessagesTotal(),
-				PeakRate:    fmt.Sprintf("%.0f msg/s", h.MsgPerSec(time.Now())),
-				P99MS:       h.P99MS(),
+				ActivePairs: int(finalPairs.Load()),
+				Messages:    mm.RelayedMessages(),
+				P99MS:       mm.P99MS(),
 				Uptime:      time.Since(boot).Round(time.Second).String(),
-				Countries:   countriesString(h.Countries()),
-				SlowDrops:   h.SlowDrops(),
+				Countries:   countriesString(mm.Countries()),
+				SlowDrops:   wsSrv.SlowDrops(),
 				Repo:        repoURL,
 			})
 			return
@@ -181,13 +186,14 @@ func main() {
 		fmt.Fprintln(w, "# TYPE kahal_up gauge")
 		fmt.Fprintln(w, "kahal_up 1")
 		fmt.Fprintf(w, "kahal_build_info{version=%q} 1\n", version)
-		fmt.Fprintf(w, "kahal_connections %d\n", wsSrv.Connections())
-		fmt.Fprintf(w, "kahal_messages_total %d\n", h.MessagesTotal())
-		fmt.Fprintf(w, "kahal_msg_per_sec %.3f\n", h.MsgPerSec(time.Now()))
-		fmt.Fprintf(w, "kahal_p99_broadcast_ms %.3f\n", h.P99MS())
-		fmt.Fprintf(w, "kahal_slow_consumer_drops_total %d\n", h.SlowDrops())
-		// Alias matching the name used in the architecture brief.
-		fmt.Fprintf(w, "slow_consumer_drops_total %d\n", h.SlowDrops())
+		fmt.Fprintf(w, "kahal_online %d\n", wsSrv.Connections())
+		fmt.Fprintf(w, "kahal_active_pairs %d\n", mm.ActivePairs())
+		fmt.Fprintf(w, "kahal_messages_relayed_total %d\n", mm.RelayedMessages())
+		fmt.Fprintf(w, "kahal_pairs_formed_total %d\n", mm.PairsFormed())
+		fmt.Fprintf(w, "kahal_p99_relay_ms %.3f\n", mm.P99MS())
+		fmt.Fprintf(w, "kahal_slow_consumer_drops_total %d\n", wsSrv.SlowDrops())
+		// Alias matching the name used in the earlier architecture brief.
+		fmt.Fprintf(w, "slow_consumer_drops_total %d\n", wsSrv.SlowDrops())
 	})
 	admin.HandleFunc("/healthz", func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
@@ -223,6 +229,7 @@ func main() {
 			select {
 			case <-timer.C:
 				finalConnections.Store(int64(wsSrv.Connections()))
+				finalPairs.Store(int64(mm.ActivePairs()))
 				ended.Store(true)
 				log.Printf("kahal: shutdown-at reached at %s", shutdownAt.Format(time.RFC3339))
 				wsSrv.Shutdown("Kahal has reached the end of its 48-hour public test. Thank you for being here.")

@@ -17,10 +17,10 @@ a{color:#7ee787}small{color:#6f7787}.banner{border-left:3px solid #f6c177;paddin
   <p class="banner">{{.Reason}}</p>
   <p>This page is served from the same single Go binary. Nothing from the chat was stored on disk, and there is no database to export.</p>
   <dl>
-    <dt>Final connections</dt><dd>{{.Connections}}</dd>
-    <dt>Messages accepted</dt><dd>{{.Messages}}</dd>
-    <dt>Final msg/s</dt><dd>{{.PeakRate}}</dd>
-    <dt>p99 broadcast latency</dt><dd>{{.P99MS}} ms</dd>
+    <dt>Connections at end</dt><dd>{{.Connections}}</dd>
+    <dt>Active pairs at end</dt><dd>{{.ActivePairs}}</dd>
+    <dt>Messages relayed</dt><dd>{{.Messages}}</dd>
+    <dt>p99 relay latency</dt><dd>{{.P99MS}} ms</dd>
     <dt>Uptime</dt><dd>{{.Uptime}}</dd>
     <dt>Countries</dt><dd>{{.Countries}}</dd>
     <dt>Slow-consumer drops</dt><dd>{{.SlowDrops}}</dd>

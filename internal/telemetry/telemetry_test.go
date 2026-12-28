@@ -49,14 +49,14 @@ func TestReadTempFallback(t *testing.T) {
 func TestSamplePublishesAtomicSnapshot(t *testing.T) {
 	var published []byte
 	tr := New(Sources{
-		Connections: func() int { return 7 },
-		MsgPerSec:   func(time.Time) float64 { return 12.5 },
-		P99MS:       func() float64 { return 3.2 },
-		Countries:   func() map[string]int { return map[string]int{"KE": 3} },
+		Online:    func() int { return 7 },
+		Pairs:     func() int { return 3 },
+		Countries: func() int { return 2 },
+		P99MS:     func() float64 { return 3.2 },
 	}, func(_ string, payload []byte) { published = append([]byte(nil), payload...) })
 	tr.sample(time.Unix(1000, 0))
 	s := tr.Snapshot()
-	if s == nil || s.Connections != 7 || s.MsgPerSec != 12.5 || s.P99MS != 3.2 {
+	if s == nil || s.OnlineCount != 7 || s.ActivePairs != 3 || s.CountriesCount != 2 || s.P99MS != 3.2 {
 		t.Fatalf("snapshot = %+v", s)
 	}
 	if len(published) == 0 {

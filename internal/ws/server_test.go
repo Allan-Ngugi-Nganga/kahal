@@ -4,11 +4,11 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"net"
 	"net/http"
 	"net/http/httptest"
-	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -17,34 +17,24 @@ import (
 	"github.com/gobwas/ws/wsutil"
 
 	"github.com/Allan-Ngugi-Nganga/kahal/internal/guard"
-	"github.com/Allan-Ngugi-Nganga/kahal/internal/hub"
+	"github.com/Allan-Ngugi-Nganga/kahal/internal/match"
 )
 
-func testServer(t *testing.T) (*Server, context.CancelFunc) {
+func testServer(t *testing.T) (*Server, *match.Matchmaker, context.CancelFunc) {
 	t.Helper()
 	g, err := guard.New(guard.Config{TurnstileBypass: true})
 	if err != nil {
 		t.Fatal(err)
 	}
-	h := hub.New(hub.NewMemoryBroker(64))
+	mm := match.New()
 	ctx, cancel := context.WithCancel(context.Background())
-	go h.Run(ctx)
-	s := NewServer(h, g, 2)
+	s := NewServer(mm, g, 2)
 	go s.Run(ctx)
 	t.Cleanup(func() {
 		s.Close()
 		cancel()
 	})
-	return s, cancel
-}
-
-func TestRandomHandle(t *testing.T) {
-	re := regexp.MustCompile(`^[a-z]+-[a-z]+-[0-9]{2}$`)
-	for i := 0; i < 20; i++ {
-		if h := randomHandle(); !re.MatchString(h) {
-			t.Fatalf("handle = %q", h)
-		}
-	}
+	return s, mm, cancel
 }
 
 func TestSendQueueDropsSlowConsumer(t *testing.T) {
@@ -54,97 +44,112 @@ func TestSendQueueDropsSlowConsumer(t *testing.T) {
 	s := &Server{}
 	c := &client{server: s, conn: a, send: make(chan []byte, sendQueueSize)}
 	for i := 0; i < sendQueueSize; i++ {
-		if !c.Send([]byte("x")) {
+		if !c.Send([]byte(`{"type":"x"}`)) {
 			t.Fatalf("queue rejected frame %d early", i)
 		}
 	}
-	if c.Send([]byte("overflow")) {
+	if c.Send([]byte(`{"type":"overflow"}`)) {
 		t.Fatal("17th frame should be refused")
 	}
 	if !c.closed.Load() {
 		t.Fatal("slow consumer should be marked closed")
 	}
+	if s.slowDrops.Load() != 1 {
+		t.Fatalf("slow drops = %d", s.slowDrops.Load())
+	}
 }
 
-func TestUpgradeAndBroadcast(t *testing.T) {
-	s, _ := testServer(t)
+func dialWS(t *testing.T, url string) (net.Conn, *bufferedConn, context.CancelFunc) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
+	conn, br, _, err := ws.DefaultDialer.Dial(ctx, url)
+	if err != nil {
+		cancel()
+		t.Fatal(err)
+	}
+	return conn, &bufferedConn{Conn: conn, r: br}, cancel
+}
+
+func readType(t *testing.T, c *bufferedConn, want string) map[string]any {
+	t.Helper()
+	deadline := time.Now().Add(3 * time.Second)
+	for {
+		c.Conn.SetReadDeadline(deadline)
+		data, _, err := wsutil.ReadServerData(c)
+		if err != nil {
+			t.Fatalf("read %s: %v", want, err)
+		}
+		var m map[string]any
+		if err := json.Unmarshal(data, &m); err != nil {
+			t.Fatal(err)
+		}
+		if want == "" || m["type"] == want {
+			return m
+		}
+	}
+}
+
+func TestUpgradeAndPairRelay(t *testing.T) {
+	s, _, _ := testServer(t)
 	ts := httptest.NewServer(http.HandlerFunc(s.Upgrade))
 	defer ts.Close()
 	url := "ws" + strings.TrimPrefix(ts.URL, "http")
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-	defer cancel()
-	conn, br, _, err := ws.DefaultDialer.Dial(ctx, url)
-	if err != nil {
+	ca, a, cancelA := dialWS(t, url)
+	defer ca.Close()
+	defer cancelA()
+	cb, b, cancelB := dialWS(t, url)
+	defer cb.Close()
+	defer cancelB()
+	readType(t, a, "welcome")
+	readType(t, b, "welcome")
+
+	if err := wsutil.WriteClientText(ca, []byte(`{"type":"find","topic":"music"}`)); err != nil {
 		t.Fatal(err)
 	}
-	defer conn.Close()
-	if br != nil {
-		defer ws.PutReader(br)
-	}
-	rwc := &bufferedConn{Conn: conn, r: br}
-	// Welcome.
-	conn.SetReadDeadline(time.Now().Add(2 * time.Second))
-	if _, _, err := wsutil.ReadServerData(rwc); err != nil {
+	if err := wsutil.WriteClientText(cb, []byte(`{"type":"find","topic":"music"}`)); err != nil {
 		t.Fatal(err)
 	}
-	if err := wsutil.WriteClientText(conn, []byte(`{"type":"message","body":"hello kahal"}`)); err != nil {
+	am := readType(t, a, "matched")
+	bm := readType(t, b, "matched")
+	if am["pair_id"] == "" || am["pair_id"] != bm["pair_id"] {
+		t.Fatalf("matched = %v / %v", am, bm)
+	}
+	iv := base64.StdEncoding.EncodeToString([]byte("0123456789ab"))
+	ct := base64.StdEncoding.EncodeToString([]byte("ciphertext-only"))
+	if err := wsutil.WriteClientText(ca, []byte(`{"type":"key","key":{"kty":"EC","crv":"P-256"}}`)); err != nil {
 		t.Fatal(err)
 	}
-	deadline := time.Now().Add(2 * time.Second)
-	for {
-		conn.SetReadDeadline(deadline)
-		data, _, err := wsutil.ReadServerData(rwc)
-		if err != nil {
-			t.Fatal(err)
-		}
-		var env struct {
-			Type     string        `json:"type"`
-			Messages []hub.Message `json:"messages"`
-		}
-		if err := json.Unmarshal(data, &env); err == nil && env.Type == "messages" && len(env.Messages) > 0 {
-			if env.Messages[0].Text != "hello kahal" {
-				t.Fatalf("message = %+v", env.Messages[0])
-			}
-			if !strings.HasPrefix(env.Messages[0].Handle, "") {
-				t.Fatal("missing handle")
-			}
-			return
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("timed out waiting for broadcast")
-		}
+	if k := readType(t, b, "key"); k["key"] == nil {
+		t.Fatalf("key frame = %v", k)
 	}
+	if err := wsutil.WriteClientText(ca, []byte(`{"type":"msg","iv":"`+iv+`","data":"`+ct+`"}`)); err != nil {
+		t.Fatal(err)
+	}
+	if m := readType(t, b, "msg"); m["iv"] != iv || m["data"] != ct {
+		t.Fatalf("msg = %v", m)
+	}
+	if err := wsutil.WriteClientText(ca, []byte(`{"type":"typing","typing":true}`)); err != nil {
+		t.Fatal(err)
+	}
+	if ty := readType(t, b, "typing"); ty["typing"] != true {
+		t.Fatalf("typing = %v", ty)
+	}
+	if err := wsutil.WriteClientText(ca, []byte(`{"type":"skip"}`)); err != nil {
+		t.Fatal(err)
+	}
+	readType(t, b, "partner_left")
 }
 
 func TestShutdownBroadcastsSystemFrame(t *testing.T) {
-	s, _ := testServer(t)
+	s, _, _ := testServer(t)
 	ts := httptest.NewServer(http.HandlerFunc(s.Upgrade))
 	defer ts.Close()
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-	defer cancel()
-	conn, br, _, err := ws.DefaultDialer.Dial(ctx, "ws"+strings.TrimPrefix(ts.URL, "http"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	conn, rwc, cancel := dialWS(t, "ws"+strings.TrimPrefix(ts.URL, "http"))
 	defer conn.Close()
-	rwc := &bufferedConn{Conn: conn, r: br}
-	if _, _, err := wsutil.ReadServerData(rwc); err != nil {
-		t.Fatal(err)
-	}
+	defer cancel()
+	readType(t, rwc, "welcome")
 	go s.Shutdown("the test has ended")
-	conn.SetReadDeadline(time.Now().Add(2 * time.Second))
-	for {
-		data, _, err := wsutil.ReadServerData(rwc)
-		if err != nil {
-			t.Fatalf("did not receive system frame: %v", err)
-		}
-		var env struct {
-			Type string `json:"type"`
-		}
-		if json.Unmarshal(data, &env) == nil && env.Type == "system" {
-			return
-		}
-	}
+	readType(t, rwc, "system")
 }
 
 type bufferedConn struct {

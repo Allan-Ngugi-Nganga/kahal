@@ -1,6 +1,6 @@
-// Package telemetry samples Linux host counters, Go runtime stats and hub
-// counters once per second, stores the latest immutable snapshot and publishes
-// a lightweight frame.
+// Package telemetry samples Linux host counters and runtime stats once per
+// second, stores the latest immutable snapshot and publishes a lightweight
+// frame. No message content or client IP is ever included.
 package telemetry
 
 import (
@@ -17,24 +17,21 @@ import (
 )
 
 type Snapshot struct {
-	TS          string         `json:"ts"`
-	Connections int            `json:"connections"`
-	MsgPerSec   float64        `json:"msg_per_sec"`
-	P99MS       float64        `json:"p99_ms"`
-	CPUPercent  float64        `json:"cpu_percent"`
-	RAMMB       float64        `json:"ram_mb"`
-	TempC       *float64       `json:"temp_c,omitempty"`
-	Goroutines  int            `json:"goroutines"`
-	HeapMB      float64        `json:"heap_mb"`
-	GCPauseMS   float64        `json:"gc_pause_ms"`
-	Countries   map[string]int `json:"countries,omitempty"`
+	TS             string   `json:"ts"`
+	OnlineCount    int      `json:"online_count"`
+	ActivePairs    int      `json:"active_pairs"`
+	CountriesCount int      `json:"countries_count"`
+	CPUPct         float64  `json:"cpu_pct"`
+	RAMMB          float64  `json:"ram_mb"`
+	TempC          *float64 `json:"temp_c,omitempty"`
+	P99MS          float64  `json:"p99_ms"`
 }
 
 type Sources struct {
-	Connections func() int
-	MsgPerSec   func(now time.Time) float64
-	P99MS       func() float64
-	Countries   func() map[string]int
+	Online    func() int
+	Pairs     func() int
+	Countries func() int
+	P99MS     func() float64
 }
 
 type Telemetry struct {
@@ -46,7 +43,9 @@ type Telemetry struct {
 }
 
 func New(s Sources, publish func(topic string, payload []byte)) *Telemetry {
-	return &Telemetry{sources: s, publish: publish}
+	t := &Telemetry{sources: s, publish: publish}
+	t.snap.Store(&Snapshot{TS: time.Now().UTC().Format(time.RFC3339)})
+	return t
 }
 
 func (t *Telemetry) Snapshot() *Snapshot { return t.snap.Load() }
@@ -67,20 +66,20 @@ func (t *Telemetry) Run(ctx context.Context) {
 
 func (t *Telemetry) sample(now time.Time) {
 	s := &Snapshot{TS: now.UTC().Format(time.RFC3339)}
-	if t.sources.Connections != nil {
-		s.Connections = t.sources.Connections()
+	if t.sources.Online != nil {
+		s.OnlineCount = t.sources.Online()
 	}
-	if t.sources.MsgPerSec != nil {
-		s.MsgPerSec = t.sources.MsgPerSec(now)
+	if t.sources.Pairs != nil {
+		s.ActivePairs = t.sources.Pairs()
+	}
+	if t.sources.Countries != nil {
+		s.CountriesCount = t.sources.Countries()
 	}
 	if t.sources.P99MS != nil {
 		s.P99MS = t.sources.P99MS()
 	}
-	if t.sources.Countries != nil {
-		s.Countries = t.sources.Countries()
-	}
 	if cpu, ok := t.readCPU(); ok {
-		s.CPUPercent = cpu
+		s.CPUPct = cpu
 	}
 	if ram, ok := readRAMMB("/proc/meminfo"); ok {
 		s.RAMMB = ram
@@ -88,13 +87,7 @@ func (t *Telemetry) sample(now time.Time) {
 	if temp, ok := readTemp("/sys/class/hwmon"); ok {
 		s.TempC = &temp
 	}
-	var ms runtime.MemStats
-	runtime.ReadMemStats(&ms)
-	s.Goroutines = runtime.NumGoroutine()
-	s.HeapMB = float64(ms.HeapAlloc) / (1024 * 1024)
-	if ms.NumGC > 0 {
-		s.GCPauseMS = float64(ms.PauseNs[(ms.NumGC+255)%256]) / 1e6
-	}
+	_ = runtime.NumGoroutine() // runtime stats are available for debugging builds
 	t.snap.Store(s)
 	if t.publish != nil {
 		payload, err := json.Marshal(map[string]any{"type": "telemetry", "data": s})

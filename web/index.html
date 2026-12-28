@@ -2,52 +2,89 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Kahal · ephemeral global chat</title>
-<meta name="description" content="A 48-hour zero-persistence global chat experiment. No signup, no history, no tracking.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Kahal · Talk to a stranger</title>
+<meta name="description" content="Talk to a stranger. End-to-end encrypted in your browser. Gone when you leave.">
 <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
-<header class="ribbon">
-  <a class="brand" href="/">KAHAL</a>
-  <span id="handle" class="handle">connecting…</span>
-  <div class="telemetry" aria-label="Live server telemetry">
-    <span>LIVE <b id="t-conn">0</b></span>
-    <span>MSG/S <b id="t-rate">0</b></span>
-    <span>P99 <b id="t-p99">0</b>ms</span>
-    <span>POLARIS CPU <b id="t-cpu">0</b>%</span>
-    <span>RAM <b id="t-ram">0</b>MB</span>
-    <span>TEMP <b id="t-temp">--</b>°C</span>
+<div id="app" class="app">
+  <section id="landing" class="landing">
+    <div class="wordmark">kahal</div>
+    <h1>Talk to a stranger.</h1>
+    <p class="sub">One tap. End-to-end encrypted in your browser. Gone when you leave.</p>
+    <div class="online"><span class="dot"></span><span id="online-count">Connecting…</span></div>
+    <div id="topics" class="chips" role="group" aria-label="Optional topic">
+      <button type="button" class="chip active" data-topic="">random</button>
+      <button type="button" class="chip" data-topic="late-night">late night</button>
+      <button type="button" class="chip" data-topic="builders">builders</button>
+      <button type="button" class="chip" data-topic="music">music</button>
+      <button type="button" class="chip" data-topic="tech">tech</button>
+      <button type="button" class="chip" data-topic="vent">vent</button>
+    </div>
+    <button id="start" class="primary" type="button">Start Chatting</button>
+    <p id="landing-note" class="note" role="status"></p>
+    <div id="turnstile" class="turnstile"></div>
+    <button id="about-open" class="footer-link" type="button">Open-source · Running live on a 35W mini-PC</button>
+  </section>
+
+  <section id="chat-view" class="chat-view" hidden>
+    <header class="chat-header">
+      <div class="header-in">
+        <div class="peer">
+          <span id="peer-flag" class="flag" aria-hidden="true">🌍</span>
+          <div class="peer-text">
+            <div id="peer-name" class="peer-name">Stranger</div>
+            <div class="peer-sub"><span class="dot"></span><span id="peer-distance">Searching…</span> · <button id="seal-btn" class="seal-btn" type="button" title="End-to-end encryption verification seal">Encrypted</button></div>
+          </div>
+        </div>
+        <div class="header-actions">
+          <button id="passport-open" class="text-btn" type="button">Passport (0)</button>
+          <button id="share-btn" class="icon-btn" type="button" aria-label="Share" title="Share Passport">↗</button>
+          <button id="next-btn" class="next-btn" type="button">Next</button>
+        </div>
+      </div>
+    </header>
+    <main id="messages" class="messages" aria-live="polite" aria-label="Encrypted conversation"></main>
+    <footer class="composer">
+      <div class="composer-in">
+        <button id="skip-btn" class="skip-btn" type="button">Skip</button>
+        <input id="message-input" class="message-input" type="text" maxlength="500" placeholder="Message..." autocomplete="off" autocapitalize="sentences" spellcheck="true" disabled>
+        <button id="send-btn" class="send-btn" type="button" aria-label="Send message" disabled>↑</button>
+      </div>
+    </footer>
+  </section>
+</div>
+
+<dialog id="passport-modal" class="modal">
+  <div class="modal-head"><h2>Passport</h2><button class="modal-close" data-close="passport-modal" type="button" aria-label="Close">×</button></div>
+  <p class="modal-copy">Your tiny record of strangers met. Stored only in this browser.</p>
+  <div class="stats-grid">
+    <div class="stat"><b id="passport-total">0</b><span>strangers met</span></div>
+    <div class="stat"><b id="passport-distance">0</b><span>farthest km</span></div>
+    <div class="stat"><b id="passport-longest">0m</b><span>longest chat</span></div>
+    <div class="stat"><b id="passport-countries-count">0</b><span>countries</span></div>
   </div>
-  <span id="countdown" class="countdown">48:00:00</span>
-  <a class="repo" href="https://github.com/Allan-Ngugi-Nganga/kahal" rel="noopener">GitHub</a>
-</header>
-
-<div id="countries" class="countries" aria-label="Connected countries"></div>
-
-<main>
-  <section id="chat" class="chat" aria-live="polite" aria-label="Ephemeral messages"></section>
-  <button id="jump" class="jump" type="button" hidden>0 new messages ↓</button>
-  <form id="form" class="composer" autocomplete="off">
-    <input id="input" name="message" maxlength="280" placeholder="Say something ephemeral…" aria-label="Message" required>
-    <button type="submit">Send</button>
-    <button id="stress-open" type="button" class="ghost">Stress test</button>
-  </form>
-  <p id="notice" class="notice" role="status"></p>
-</main>
-
-<div id="turnstile" class="turnstile"></div>
-
-<dialog id="stress" class="stress">
-  <h2>Stress test this box</h2>
-  <p>Run the Go load generator from another machine. Keep the rate polite; this is a 35W mini PC. Slow mode is per IP, so a single machine counts as one session; use it for connection load or spread source IPs for message load.</p>
-  <pre><code id="stress-cmd">go run github.com/Allan-Ngugi-Nganga/kahal/cmd/kahal-bench@latest -url wss://example/ws -clients 200 -rate 1</code></pre>
-  <div class="stress-actions">
-    <button id="stress-copy" type="button">Copy command</button>
-    <button id="stress-close" type="button" class="ghost">Close</button>
-  </div>
+  <div id="passport-countries" class="passport-countries"></div>
+  <div class="modal-actions"><button id="passport-share" class="primary small" type="button">Share Passport</button><button class="ghost" data-close="passport-modal" type="button">Close</button></div>
 </dialog>
 
+<dialog id="about-modal" class="modal">
+  <div class="modal-head"><h2>Live from polaris</h2><button class="modal-close" data-close="about-modal" type="button" aria-label="Close">×</button></div>
+  <p class="modal-copy">A 35W mini-PC in Nairobi. Zero database, zero disk history, zero raw IP logs.</p>
+  <div class="stats-grid">
+    <div class="stat"><b id="about-online">0</b><span>online</span></div>
+    <div class="stat"><b id="about-pairs">0</b><span>active pairs</span></div>
+    <div class="stat"><b id="about-countries">0</b><span>countries</span></div>
+    <div class="stat"><b id="about-p99">0</b><span>p99 relay ms</span></div>
+    <div class="stat"><b id="about-cpu">0</b><span>CPU %</span></div>
+    <div class="stat"><b id="about-ram">0</b><span>RAM MB</span></div>
+    <div class="stat"><b id="about-temp">--</b><span>temp °C</span></div>
+  </div>
+  <p class="modal-copy"><a id="about-github" href="https://github.com/Allan-Ngugi-Nganga/kahal" target="_blank" rel="noopener">Open-source on GitHub</a></p>
+</dialog>
+
+<div id="toast" class="toast" role="status" hidden></div>
 <script src="/static/app.js" defer></script>
 </body>
 </html>
