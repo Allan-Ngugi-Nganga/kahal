@@ -945,8 +945,19 @@ function initDialogs(): void {
   $<HTMLButtonElement>("passport-share").addEventListener("click", () => void sharePassport());
 }
 
+function resetLandingScroll(): void {
+  if (document.body.classList.contains("in-chat")) return;
+  try { window.scrollTo(0, 0); } catch { /* ignore */ }
+  document.documentElement.scrollTop = 0;
+  document.body.scrollTop = 0;
+}
+
 function init(): void {
   lang = detectLang();
+  try { history.scrollRestoration = "manual"; } catch { /* ignore */ }
+  resetLandingScroll();
+  window.addEventListener("pageshow", resetLandingScroll);
+  window.addEventListener("load", resetLandingScroll);
   applyI18n();
   initWorldMap($<SVGSVGElement>("worldmap"));
   initDialogs();
