@@ -38,6 +38,10 @@ Kahal is one static Go binary with the web client embedded. It uses `gobwas/ws` 
 
 To report a vulnerability, see [SECURITY.md](SECURITY.md).
 
+## Support
+
+Kahal is free, open source, and has no ads. If it gave you a good conversation, you can help keep it running at [kahal.space/support](https://kahal.space/support) or through [GitHub Sponsors](https://github.com/sponsors/Allan-Ngugi-Nganga).
+
 ## For developers
 
 The sections below cover the architecture, protocol, build, configuration, deployment and benchmarks.

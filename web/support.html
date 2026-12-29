@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Support Kahal</title>
+<meta name="description" content="Kahal is free, open source, and has no ads. It runs on a 35W mini PC in Nairobi. Nothing you say is stored.">
+<link rel="icon" href="/static/favicon.svg?v=0.4.7" type="image/svg+xml">
+<link rel="icon" href="/static/favicon.ico?v=0.4.7" sizes="48x48">
+<link rel="apple-touch-icon" href="/static/apple-touch-icon.png?v=0.4.7">
+<link rel="manifest" href="/static/manifest.webmanifest?v=0.4.7">
+<meta name="theme-color" content="#000000">
+<link rel="canonical" href="https://kahal.space/support">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Kahal">
+<meta property="og:title" content="Support Kahal">
+<meta property="og:description" content="Kahal is free, open source, and has no ads. It runs on a 35W mini PC in Nairobi. Nothing you say is stored.">
+<meta property="og:url" content="https://kahal.space/support">
+<meta property="og:image" content="https://kahal.space/static/og.jpg?v=0.4.7">
+<meta property="og:image:type" content="image/jpeg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Kahal landing page: Talk to a stranger">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Support Kahal">
+<meta name="twitter:description" content="Kahal is free, open source, and has no ads. It runs on a 35W mini PC in Nairobi. Nothing you say is stored.">
+<meta name="twitter:image" content="https://kahal.space/static/og.jpg?v=0.4.7">
+<meta name="twitter:image:alt" content="Kahal landing page: Talk to a stranger">
+<link rel="preload" href="/static/inter.woff2?v=0.4.7" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/static/support.css?v=0.4.7">
+</head>
+<body>
+<main class="support-page">
+<div class="support-wrap">
+<a class="wordmark" href="/">kahal</a>
+<h1 data-i18n="support.title">Support Kahal</h1>
+<p class="lede" data-i18n="support.intro">Kahal is free, open source, and has no ads. It runs on a 35W mini PC in Nairobi. Nothing you say is stored.</p>
+<p class="cta" data-i18n="support.cta">If it gave you a good conversation, you can help keep it running.</p>
+<div class="actions">
+<a class="btn primary" href="https://github.com/sponsors/Allan-Ngugi-Nganga" target="_blank" rel="noopener noreferrer" data-i18n="support.github">Sponsor on GitHub</a>
+<a class="btn secondary" href="https://ko-fi.com/allanngugi" target="_blank" rel="noopener noreferrer" data-i18n="support.kofi">Tip on Ko-fi</a>
+</div>
+{{if .Sponsor.Name}}
+<section class="sponsor">
+<h2 class="section-label" data-i18n="support.sponsored_by">Sponsored by</h2>
+<a class="sponsor-link" href="{{.Sponsor.URL}}" target="_blank" rel="sponsored noopener noreferrer">
+<img class="sponsor-logo" src="{{.Sponsor.LogoURL}}" alt="" loading="lazy">
+<span>{{.Sponsor.Name}}</span>
+</a>
+</section>
+{{end}}
+<a class="back" href="/" data-i18n="support.back">Back to Kahal</a>
+</div>
+</main>
+<script src="/static/i18n.js?v=0.4.7" defer></script>
+<script src="/static/support.js?v=0.4.7" defer></script>
+</body>
+</html>

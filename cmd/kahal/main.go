@@ -10,11 +10,14 @@ import (
 	"fmt"
 	"html/template"
 	"log"
+	"mime"
 	"net"
 	"net/http"
 	"net/http/pprof"
+	"net/url"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"runtime"
 	"sort"
 	"strconv"
@@ -30,7 +33,7 @@ import (
 	"github.com/Allan-Ngugi-Nganga/kahal/web"
 )
 
-var version = "0.4.3"
+var version = "0.4.7"
 
 const repoURL = "https://github.com/Allan-Ngugi-Nganga/kahal"
 
@@ -44,6 +47,16 @@ type postmortemData struct {
 	Countries   string
 	SlowDrops   uint64
 	Repo        string
+}
+
+type sponsorConfig struct {
+	Name    string
+	URL     string
+	LogoURL string
+}
+
+type supportData struct {
+	Sponsor sponsorConfig
 }
 
 func main() {
@@ -122,6 +135,11 @@ func main() {
 	if err != nil {
 		log.Fatalf("kahal: postmortem template: %v", err)
 	}
+	supportTmpl, err := template.ParseFS(web.FS, "support.html")
+	if err != nil {
+		log.Fatalf("kahal: support template: %v", err)
+	}
+	supportPage := supportData{Sponsor: sponsorFromEnv()}
 	var ended atomic.Bool
 	var finalConnections atomic.Int64
 	var finalPairs atomic.Int64
@@ -163,6 +181,12 @@ func main() {
 	public.HandleFunc("/static/earth.webp", asset("static/earth.webp", "image/webp"))
 	public.HandleFunc("/static/inter.woff2", asset("static/inter.woff2", "font/woff2"))
 	public.HandleFunc("/static/postmortem.css", asset("static/postmortem.css", "text/css; charset=utf-8"))
+	public.HandleFunc("/static/og.jpg", asset("static/og.jpg", "image/jpeg"))
+	public.HandleFunc("/static/mapmask.js", asset("static/mapmask.js", "application/javascript; charset=utf-8"))
+	public.HandleFunc("/static/support.css", asset("static/support.css", "text/css; charset=utf-8"))
+	public.HandleFunc("/static/support.js", asset("static/support.js", "application/javascript; charset=utf-8"))
+	public.HandleFunc("/static/sponsors/", sponsorAsset)
+	public.HandleFunc("/support", serveSupport(supportTmpl, supportPage))
 	public.HandleFunc("/static/favicon.ico", asset("static/favicon.ico", "image/x-icon"))
 	public.HandleFunc("/static/favicon.svg", asset("static/favicon.svg", "image/svg+xml"))
 	public.HandleFunc("/static/favicon-16.svg", asset("static/favicon-16.svg", "image/svg+xml"))
@@ -285,6 +309,66 @@ func asset(name, ctype string) http.HandlerFunc {
 		w.Header().Set("Cache-Control", "no-cache, must-revalidate")
 		_, _ = w.Write(b)
 	}
+}
+
+func sponsorFromEnv() sponsorConfig {
+	name := strings.TrimSpace(os.Getenv("KAHAL_SPONSOR_NAME"))
+	urlRaw := strings.TrimSpace(os.Getenv("KAHAL_SPONSOR_URL"))
+	logo := strings.TrimSpace(os.Getenv("KAHAL_SPONSOR_LOGO"))
+	if name == "" || urlRaw == "" || logo == "" {
+		return sponsorConfig{}
+	}
+	u, err := url.Parse(urlRaw)
+	if err != nil || u.Host == "" || (u.Scheme != "https" && u.Scheme != "http") {
+		return sponsorConfig{}
+	}
+	logo = strings.TrimPrefix(logo, "web/static/sponsors/")
+	logo = strings.TrimPrefix(logo, "/static/sponsors/")
+	logo = strings.TrimPrefix(logo, "/")
+	if logo == "" || logo == "." || logo == ".." || strings.ContainsAny(logo, `/\`) {
+		return sponsorConfig{}
+	}
+	return sponsorConfig{Name: name, URL: u.String(), LogoURL: "/static/sponsors/" + url.PathEscape(logo)}
+}
+
+func serveSupport(tmpl *template.Template, data supportData) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var buf bytes.Buffer
+		if err := tmpl.Execute(&buf, data); err != nil {
+			http.Error(w, "support page unavailable", http.StatusInternalServerError)
+			return
+		}
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-cache, must-revalidate")
+		_, _ = w.Write(buf.Bytes())
+	}
+}
+
+func sponsorAsset(w http.ResponseWriter, r *http.Request) {
+	name := strings.TrimPrefix(r.URL.Path, "/static/sponsors/")
+	if name == "" || strings.ContainsAny(name, `/\`) || name == "." || name == ".." {
+		http.NotFound(w, r)
+		return
+	}
+	ext := strings.ToLower(filepath.Ext(name))
+	switch ext {
+	case ".png", ".jpg", ".jpeg", ".webp", ".svg":
+	default:
+		http.NotFound(w, r)
+		return
+	}
+	b, err := web.FS.ReadFile("static/sponsors/" + name)
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	ctype := mime.TypeByExtension(ext)
+	if ctype == "" {
+		ctype = "application/octet-stream"
+	}
+	w.Header().Set("Content-Type", ctype)
+	w.Header().Set("Cache-Control", "no-cache, must-revalidate")
+	_, _ = w.Write(b)
 }
 
 func servePostmortem(w http.ResponseWriter, tmpl *template.Template, data postmortemData) {

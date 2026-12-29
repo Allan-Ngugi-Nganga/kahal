@@ -1,0 +1,27 @@
+@font-face{font-family:Inter;font-style:normal;font-weight:100 900;font-display:swap;src:url(/static/inter.woff2?v=0.4.7) format("woff2")}
+:root{color-scheme:dark}
+*{box-sizing:border-box}
+html{background:#000}
+body{margin:0;min-height:100dvh;background:#000;color:#fff;font-family:Inter,-apple-system,BlinkMacSystemFont,"SF Pro Text",Segoe UI,Roboto,sans-serif;-webkit-font-smoothing:antialiased}
+a{color:inherit}
+.support-page{min-height:100dvh;display:flex;align-items:center;justify-content:center;padding:calc(env(safe-area-inset-top) + 36px) max(20px,env(safe-area-inset-right)) calc(env(safe-area-inset-bottom) + 36px) max(20px,env(safe-area-inset-left))}
+.support-wrap{width:100%;max-width:560px}
+.wordmark{display:inline-block;font-size:22px;font-weight:600;letter-spacing:-.02em;text-decoration:none;color:#fff;margin-bottom:52px}
+h1{margin:0 0 18px;font-size:clamp(36px,8vw,52px);line-height:1.05;letter-spacing:-.03em;font-weight:700}
+.lede{margin:0 0 14px;font-size:17px;line-height:1.55;color:#ffffffbf;max-width:500px}
+.cta{margin:0 0 28px;font-size:15px;line-height:1.5;color:#ffffff99}
+.actions{display:flex;flex-wrap:wrap;gap:12px;margin:0 0 52px}
+.btn{display:inline-flex;align-items:center;justify-content:center;min-height:48px;padding:0 22px;border-radius:999px;font-size:15px;font-weight:600;text-decoration:none;transition:background .15s ease,border-color .15s ease,color .15s ease}
+.btn.primary{background:#2563eb;color:#fff;box-shadow:0 8px 30px #2563eb59}
+.btn.primary:hover{background:#3b82f6}
+.btn.secondary{border:1px solid rgba(255,255,255,.22);color:#fff;background:transparent}
+.btn.secondary:hover{border-color:rgba(255,255,255,.42);background:#ffffff0d}
+.section-label{margin:0 0 10px;font-size:12px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:#ffffff73}
+.sponsor{border-top:1px solid rgba(255,255,255,.14);padding-top:22px;margin:0 0 30px}
+.sponsor-link{display:inline-flex;align-items:center;gap:12px;text-decoration:none;color:#fff;font-size:15px;font-weight:600}
+.sponsor-link:hover{text-decoration:underline}
+.sponsor-logo{max-height:44px;max-width:180px;width:auto;height:auto;display:block}
+.back{display:inline-block;margin-top:6px;font-size:13px;color:#ffffff8c;text-decoration:none}
+.back:hover{color:#fff;text-decoration:underline}
+@media (max-width:480px){.support-page{align-items:flex-start;padding-top:calc(env(safe-area-inset-top) + 26px)}.wordmark{margin-bottom:42px}.actions{flex-direction:column;align-items:stretch;margin-bottom:42px}.btn{width:100%;max-width:320px}}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}

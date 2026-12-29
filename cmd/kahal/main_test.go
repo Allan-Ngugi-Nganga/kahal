@@ -1,10 +1,13 @@
 package main
 
 import (
+	"html/template"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/Allan-Ngugi-Nganga/kahal/web"
 )
 
 func TestValidateLoopback(t *testing.T) {
@@ -52,5 +55,75 @@ func TestSecurityHeadersOnEveryResponse(t *testing.T) {
 		if got := rec.Header().Get(key); strings.TrimSpace(got) != value {
 			t.Errorf("%s = %q, want %q", key, got, value)
 		}
+	}
+}
+
+func TestSupportPageSecurityHeadersAndSponsor(t *testing.T) {
+	tmpl, err := template.ParseFS(web.FS, "support.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	headers := map[string]string{
+		"Content-Security-Policy":    "default-src 'none'; script-src 'self' https://challenges.cloudflare.com; frame-src https://challenges.cloudflare.com; connect-src 'self' https://challenges.cloudflare.com; style-src 'self'; img-src 'self' data: blob:; font-src 'self'; media-src 'self' blob:; manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+		"Strict-Transport-Security":  "max-age=31536000; includeSubDomains",
+		"X-Content-Type-Options":     "nosniff",
+		"Referrer-Policy":            "no-referrer",
+		"Permissions-Policy":         "camera=(), microphone=(self), geolocation=(), payment=()",
+		"Cross-Origin-Opener-Policy": "same-origin",
+	}
+	request := func(data supportData) *httptest.ResponseRecorder {
+		h := securityHeaders(serveSupport(tmpl, data))
+		req := httptest.NewRequest(http.MethodGet, "/support", nil)
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		return rec
+	}
+
+	empty := request(supportData{})
+	if empty.Code != http.StatusOK {
+		t.Fatalf("support status = %d", empty.Code)
+	}
+	if !strings.Contains(empty.Body.String(), "Support Kahal") {
+		t.Fatal("support title missing")
+	}
+	if strings.Contains(empty.Body.String(), "Sponsored by") {
+		t.Fatal("sponsor section rendered without config")
+	}
+	for key, want := range headers {
+		if got := empty.Header().Get(key); strings.TrimSpace(got) != want {
+			t.Errorf("%s = %q, want %q", key, got, want)
+		}
+	}
+
+	sponsored := request(supportData{Sponsor: sponsorConfig{
+		Name:    "Acme Sponsor",
+		URL:     "https://example.com/sponsor",
+		LogoURL: "/static/sponsors/acme.png",
+	}})
+	body := sponsored.Body.String()
+	if sponsored.Code != http.StatusOK {
+		t.Fatalf("sponsored support status = %d", sponsored.Code)
+	}
+	for _, want := range []string{"Sponsored by", "Acme Sponsor", "/static/sponsors/acme.png", `rel="sponsored noopener noreferrer"`} {
+		if !strings.Contains(body, want) {
+			t.Errorf("sponsored support page missing %q", want)
+		}
+	}
+}
+
+func TestSponsorFromEnv(t *testing.T) {
+	t.Setenv("KAHAL_SPONSOR_NAME", "")
+	t.Setenv("KAHAL_SPONSOR_URL", "")
+	t.Setenv("KAHAL_SPONSOR_LOGO", "")
+	if got := sponsorFromEnv(); got.Name != "" || got.URL != "" || got.LogoURL != "" {
+		t.Fatalf("empty sponsor = %+v", got)
+	}
+
+	t.Setenv("KAHAL_SPONSOR_NAME", "Acme")
+	t.Setenv("KAHAL_SPONSOR_URL", "https://example.com")
+	t.Setenv("KAHAL_SPONSOR_LOGO", "web/static/sponsors/acme.png")
+	got := sponsorFromEnv()
+	if got.Name != "Acme" || got.URL != "https://example.com" || got.LogoURL != "/static/sponsors/acme.png" {
+		t.Fatalf("sponsor = %+v", got)
 	}
 }
