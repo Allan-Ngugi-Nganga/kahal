@@ -1,8 +1,45 @@
 # Kahal
 
-A zero-persistence, single-binary, **1-to-1 end-to-end encrypted** random stranger text chat in Go. No signup, no database, no history, no disk writes, no raw IP logging, and no server-side plaintext inspection.
+Anonymous 1-on-1 chat with a random stranger. No signup, end-to-end encrypted in your browser, and nothing stored.
 
-Built for a 48-hour public test on a 35W mini-PC (4c/8t, 14 GiB RAM, rootless Docker, behind Caddy and Cloudflare Tunnel): **https://kahal.space**
+<p align="center">
+  <img src="docs/landing-desktop.png" alt="Kahal landing page: Talk to a stranger" width="100%">
+</p>
+
+<h3 align="center"><a href="https://kahal.space">Try it &rarr; https://kahal.space</a></h3>
+
+- **No signup.** One tap puts you in a chat with a random stranger. No account, no profile, no phone number.
+- **Encrypted in your browser.** Text and voice notes are encrypted on your device before they leave it. The server only relays ciphertext.
+- **Nothing stored.** No database and no disk writes. When you leave, the chat is gone.
+
+<p align="center">
+  <img src="docs/chat-mobile.png" alt="Kahal chat on mobile, with text and a voice note" width="30%">
+  &nbsp;&nbsp;
+  <img src="docs/chat-desktop.png" alt="Kahal chat on desktop, with text and a voice note" width="66%">
+</p>
+
+## Why
+
+Kahal is one static Go binary with the web client embedded. It uses `gobwas/ws` over Linux epoll, keeps all state in memory, and needs no database, cache or message broker. It runs in rootless Docker on a 35W HP EliteDesk mini-PC (Ryzen 5 PRO 2400GE, 14 GiB RAM), behind Caddy and a Cloudflare Tunnel. The chat screen also supports optional end-to-end encrypted voice notes, a Report button, "good chat" ratings that feed a Country Vibes leaderboard, a local-only Passport, and a UI in 8 languages.
+
+## Security
+
+- **End-to-end encryption.** Each browser creates a non-extractable ephemeral ECDH P-256 key pair for every match and derives an AES-256-GCM key with HKDF-SHA256 (salt = `pair_id`, info = `kahal-v1`). Every message gets a fresh random 12-byte IV, and an encrypted counter makes the receiver drop replayed or out-of-order messages. A `key` frame that arrives after the session key exists is ignored.
+- **Verification seal.** Both sides show a 16-character code (`XXXX-XXXX-XXXX-XXXX`) derived from the two public keys, visible in the chat header by default.
+- **Voice notes.** Recorded clips only, never live calls. Voice unlocks only after both people have sent 3 text messages and both tap "Allow voice". Clips are capped at 30 seconds, encrypted with the same session key, and relayed only while voice is enabled for that pair. The server never stores or decodes audio.
+- **Bot and abuse controls.** Cloudflare Turnstile runs invisibly and only when someone presses Start Chatting. `/ws` upgrades are accepted only from origins in `KAHAL_ALLOWED_ORIGINS` (default `https://kahal.space`). The Report button lets either person report their partner; 3 reports from distinct sessions shadow-ban that session from matching for 15 minutes, in memory only.
+- **Rate limits and caps.** WebSocket frames and messages are capped at 8 KB. Each connection gets 5 frames per second with a burst of 10, and is disconnected after 50 frames over the limit. Find and skip together are limited to 20 per minute. There are at most 8 concurrent connections per client IP and 5000 in total (configurable), and connections idle for 10 minutes are closed.
+- **Client identity.** Forwarded-IP headers are trusted only from configured proxy networks. The server prefers Cloudflare's `CF-Connecting-IP`, then the rightmost untrusted `X-Forwarded-For` entry, so a client cannot pick its own IP. The IP is turned into a session key with a boot-time random salt (HMAC-SHA256); raw IPs are never stored or logged.
+- **Browser security headers.** Every response carries Content-Security-Policy, Strict-Transport-Security, X-Content-Type-Options: nosniff, Referrer-Policy, Permissions-Policy and Cross-Origin-Opener-Policy.
+- **Locked-down deploy.** The container image is distroless and runs as non-root, with a read-only filesystem, all capabilities dropped and no-new-privileges. The admin pprof/metrics listener is restricted to loopback.
+
+**Threat model.** The server relays the public keys, so a malicious or compromised server could swap them and sit in the middle. To rule that out, compare the 16-character code with your stranger over another channel. Because the server never sees plaintext, it also cannot moderate what people say; abuse handling relies on user reports, shadow-bans and rate limits. Distances are approximate, computed between country center points.
+
+To report a vulnerability, see [SECURITY.md](SECURITY.md).
+
+## For developers
+
+The sections below cover the architecture, protocol, build, configuration, deployment and benchmarks.
 
 ## Architecture
 
@@ -28,7 +65,7 @@ Browser A                    Kahal single Go binary                 Browser B
                                          |
                                          v
                           web/ embedded: vanilla TS + CSS
-                          iMessage/X-chat style landing + chat
+                          landing + chat
                           light/dark auto, Passport + Share canvas
 ```
 
@@ -46,7 +83,7 @@ Browser A                    Kahal single Go binary                 Browser B
 - **Privacy**: boot-time 32-byte random salt in RAM; per-session key is `HMAC-SHA256(salt, clientIP)` and never leaves memory; raw IPs are never stored or logged.
 - **Telemetry**: 1 Hz snapshot with `online_count`, `active_pairs`, `countries_count`, `active_countries` (ISO-2 array), `top_countries` (`[{code, good_pct, chats}]`), and `p99_ms`; exposed at `/telemetry`, pushed as a lightweight frame, stored in an `atomic.Pointer[Snapshot]`.
 - **Kill switch**: `--shutdown-at` RFC3339 sends a final `system` frame, closes WebSockets, and serves an embedded post-mortem page. `--admin-addr` must stay loopback.
-- **Frontend**: vanilla TypeScript + CSS, zero frameworks. Full-bleed landing with the dotted world map and active-country pulses, contact-style chat header, grouped text/voice bubbles with timestamps, typing dots, 6+ message end-of-chat rating bar, partner-left notice, double-tap Next/Skip, Passport, leaderboard, and canvas share card. Voice notes use native `MediaRecorder` and a separate `voice.js` module. Auto light/dark; verified at 390px and 1440px. The page+CSS+app JS shell stays under **16 KB gzip**.
+- **Frontend**: vanilla TypeScript + CSS, zero frameworks. Full-bleed landing with the dotted world map and active-country pulses, contact-style chat header, grouped text/voice bubbles with timestamps, typing dots, 6+ message end-of-chat rating bar, partner-left notice, double-tap Next/Skip, Passport, leaderboard, and canvas share card. Voice notes use native `MediaRecorder` and a separate `voice.js` module. Auto light/dark. The page+CSS+app JS shell stays under **16 KB gzip**.
 
 ## Wire protocol
 
@@ -87,7 +124,7 @@ make race
 make bench
 make lint
 make build
-CGO_ENABLED=0 ./bin/kahal --addr :8080 --admin-addr 127.0.0.1:6060
+KAHAL_ALLOWED_ORIGINS=http://127.0.0.1:8080 CGO_ENABLED=0 ./bin/kahal --addr :8080 --admin-addr 127.0.0.1:6060
 ```
 
 Open `http://127.0.0.1:8080`, then open it in two tabs/devices to match. Admin pprof/metrics live only at `http://127.0.0.1:6060/debug/pprof/` and `/metrics`.
@@ -117,6 +154,9 @@ Environment:
 - `KAHAL_TURNSTILE_SECRET` Cloudflare Turnstile secret; empty disables verification for local dev.
 - `KAHAL_TURNSTILE_SITE_KEY` site key returned by `/config`; if set, the landing renders Turnstile.
 - `KAHAL_TURNSTILE_BYPASS=true` force bypass for local development.
+- `KAHAL_ALLOWED_ORIGINS` comma-separated origins allowed to open `/ws`; default `https://kahal.space`. For local development set it to the origin you open, for example `http://127.0.0.1:8080`, or the upgrade is rejected with 403.
+- `KAHAL_MAX_CONN` global concurrent connection cap, default `5000`.
+- `KAHAL_MAX_CONN_PER_IP` concurrent connections per client IP, default `8`.
 - `KAHAL_TRUSTED_CIDRS` trusted proxy CIDRs for `CF-IPCountry` / `X-Forwarded-For`; default `127.0.0.1/32,::1/128,172.18.0.0/16,172.17.0.0/16,10.0.2.0/24`.
 - `KAHAL_SHUTDOWN_AT` fallback for `--shutdown-at`.
 
@@ -144,7 +184,7 @@ Cloudflare Tunnel routes the public hostname to Caddy. Make sure the tunnel pass
 Hard stop example:
 
 ```bash
-export KAHAL_SHUTDOWN_AT=2026-12-30T20:47:38Z
+export KAHAL_SHUTDOWN_AT=2027-01-31T20:47:38Z
 docker compose -f docker-compose.polaris.yml up -d --build
 ```
 
@@ -180,7 +220,7 @@ BenchmarkPairRelay-2           299820    3985 ns/op   776 B/op   19 allocs/op
 
 ## Contributing
 
-Issues and pull requests are welcome. Keep changes small and run `make lint`, `make test`, and `make race` before opening a pull request.
+Issues and pull requests are welcome. To report a security issue privately, see [SECURITY.md](SECURITY.md). Keep changes small and run `make lint`, `make test`, and `make race` before opening a pull request.
 
 ## License
 
