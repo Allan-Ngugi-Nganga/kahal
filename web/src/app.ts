@@ -109,8 +109,6 @@ let confirmNextUntil = 0;
 let confirmSkipUntil = 0;
 let pendingFind = false;
 let retry = 1200;
-let turnstileWidget: string | null = null;
-let tokenResolver: ((token: string) => void) | null = null;
 let matchStart = 0;
 let matchActive = false;
 let passport: PassportData = loadPassport();
@@ -666,52 +664,20 @@ function wsSend(obj: unknown): boolean {
   return true;
 }
 
-function getTurnstileToken(): Promise<string> {
-  const siteKey = cfg.turnstile_site_key || "";
-  if (!siteKey) return Promise.resolve("");
-  return new Promise((resolve) => {
-    let settled = false;
-    const finish = (token: string) => {
-      if (settled) return;
-      settled = true;
-      resolve(token);
-    };
-    const setup = (turnstile: any) => {
-      if (!turnstile || typeof turnstile.render !== "function") { finish(""); return; }
-      tokenResolver = (token: string) => {
-        tokenResolver = null;
-        finish(token);
-      };
-      try {
-        if (!turnstileWidget) {
-          turnstileWidget = turnstile.render("#turnstile", {
-            sitekey: siteKey,
-            callback: (token: string) => tokenResolver?.(token),
-            "error-callback": () => finish(""),
-          });
-        } else {
-          turnstile.reset(turnstileWidget);
-        }
-      } catch {
-        tokenResolver = null;
-        finish("");
-      }
-    };
-    const existing = (window as any).turnstile;
-    if (existing && typeof existing.render === "function") { setup(existing); return; }
-    const script = document.createElement("script");
-    script.src = "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
-    script.async = true;
-    script.onload = () => setup((window as any).turnstile);
-    script.onerror = () => finish("");
-    document.head.appendChild(script);
-    window.setTimeout(() => { if (!settled) finish(""); }, 15000);
-  });
+function getTurnstileToken(): Promise<string | null> {
+  return (window as any).KahalTurnstile?.getToken(cfg.turnstile_site_key || "", $<HTMLElement>("turnstile")) ?? Promise.resolve("");
 }
 
-async function connectWS(): Promise<void> {
+async function connectWS(token?: string | null): Promise<void> {
   if (ended) return;
-  const token = await getTurnstileToken();
+  if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) return;
+  if (token === undefined || token === null) {
+    token = await getTurnstileToken();
+    if (token === null) {
+      if (inChat) showToast(t("toast.verify_failed"), 3000);
+      return;
+    }
+  }
   const proto = location.protocol === "https:" ? "wss" : "ws";
   const url = `${proto}://${location.host}/ws${token ? "?token=" + encodeURIComponent(token) : ""}`;
   ws = new WebSocket(url);
@@ -1069,10 +1035,28 @@ function init(): void {
   initLanguageMenu();
   initIOSViewport();
 
-  $<HTMLButtonElement>("start").addEventListener("click", () => {
+  let startingChat = false;
+  async function beginChat(): Promise<void> {
+    if (startingChat || inChat) return;
+    startingChat = true;
+    const startBtn = $<HTMLButtonElement>("start");
+    startBtn.disabled = true;
     landingNote("");
-    startFind();
-  });
+    try {
+      const token = await getTurnstileToken();
+      if (token === null) {
+        landingNote(t("toast.verify_failed"));
+        return;
+      }
+      $<HTMLElement>("turnstile").hidden = true;
+      startFind();
+      await connectWS(token);
+    } finally {
+      startingChat = false;
+      startBtn.disabled = false;
+    }
+  }
+  $<HTMLButtonElement>("start").addEventListener("click", () => void beginChat());
   $<HTMLButtonElement>("send-btn").addEventListener("click", () => void sendMessage());
   sendBtn.addEventListener("pointerdown", (ev) => { ev.preventDefault(); });
   input.addEventListener("focus", () => {
@@ -1101,7 +1085,6 @@ function init(): void {
     })
     .catch(() => { cfg = {}; })
     .finally(() => {
-      void connectWS();
       fetch("/telemetry")
         .then((r) => {
           if (!r.ok) throw new Error("telemetry unavailable");

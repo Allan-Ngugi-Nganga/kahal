@@ -30,7 +30,7 @@ import (
 	"github.com/Allan-Ngugi-Nganga/kahal/web"
 )
 
-var version = "0.4.0"
+var version = "0.4.1"
 
 const repoURL = "https://github.com/Allan-Ngugi-Nganga/kahal"
 
@@ -158,6 +158,7 @@ func main() {
 	public.HandleFunc("/static/style.css", asset("style.css", "text/css; charset=utf-8"))
 	public.HandleFunc("/static/app.js", asset("app.js", "application/javascript; charset=utf-8"))
 	public.HandleFunc("/static/voice.js", asset("static/voice.js", "application/javascript; charset=utf-8"))
+	public.HandleFunc("/static/turnstile.js", asset("static/turnstile.js", "application/javascript; charset=utf-8"))
 	public.HandleFunc("/static/i18n.js", asset("static/i18n.js", "application/javascript; charset=utf-8"))
 	public.HandleFunc("/static/earth.webp", asset("static/earth.webp", "image/webp"))
 	public.HandleFunc("/static/inter.woff2", asset("static/inter.woff2", "font/woff2"))
