@@ -30,7 +30,7 @@ import (
 	"github.com/Allan-Ngugi-Nganga/kahal/web"
 )
 
-var version = "0.4.2"
+var version = "0.4.3"
 
 const repoURL = "https://github.com/Allan-Ngugi-Nganga/kahal"
 
@@ -163,6 +163,14 @@ func main() {
 	public.HandleFunc("/static/earth.webp", asset("static/earth.webp", "image/webp"))
 	public.HandleFunc("/static/inter.woff2", asset("static/inter.woff2", "font/woff2"))
 	public.HandleFunc("/static/postmortem.css", asset("static/postmortem.css", "text/css; charset=utf-8"))
+	public.HandleFunc("/static/favicon.ico", asset("static/favicon.ico", "image/x-icon"))
+	public.HandleFunc("/static/favicon.svg", asset("static/favicon.svg", "image/svg+xml"))
+	public.HandleFunc("/static/favicon-16.svg", asset("static/favicon-16.svg", "image/svg+xml"))
+	public.HandleFunc("/static/apple-touch-icon.png", asset("static/apple-touch-icon.png", "image/png"))
+	public.HandleFunc("/static/icon-192.png", asset("static/icon-192.png", "image/png"))
+	public.HandleFunc("/static/icon-512.png", asset("static/icon-512.png", "image/png"))
+	public.HandleFunc("/static/manifest.webmanifest", asset("static/manifest.webmanifest", "application/manifest+json"))
+	public.HandleFunc("/favicon.ico", asset("static/favicon.ico", "image/x-icon"))
 	public.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		if ended.Load() {
 			servePostmortem(w, pm, postmortemData{
@@ -321,7 +329,7 @@ func envInt(name string, fallback int) int {
 func securityHeaders(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
-		h.Set("Content-Security-Policy", "default-src 'none'; script-src 'self' https://challenges.cloudflare.com; frame-src https://challenges.cloudflare.com; connect-src 'self' https://challenges.cloudflare.com; style-src 'self'; img-src 'self' data: blob:; font-src 'self'; media-src 'self' blob:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+		h.Set("Content-Security-Policy", "default-src 'none'; script-src 'self' https://challenges.cloudflare.com; frame-src https://challenges.cloudflare.com; connect-src 'self' https://challenges.cloudflare.com; style-src 'self'; img-src 'self' data: blob:; font-src 'self'; media-src 'self' blob:; manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
 		h.Set("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("Referrer-Policy", "no-referrer")

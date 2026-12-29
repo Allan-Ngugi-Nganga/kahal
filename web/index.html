@@ -4,143 +4,141 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <title>Kahal · Talk to a stranger</title>
+<link rel="icon" href="/static/favicon.svg?v=0.4.3" type="image/svg+xml">
+<link rel="icon" href="/static/favicon.ico?v=0.4.3" sizes="48x48">
+<link rel="apple-touch-icon" href="/static/apple-touch-icon.png?v=0.4.3">
+<link rel="manifest" href="/static/manifest.webmanifest?v=0.4.3">
+<meta name="theme-color" content="#000000">
 <meta name="description" content="Talk to a stranger. End-to-end encrypted in your browser. Gone when you leave.">
-<link rel="preload" href="/static/inter.woff2?v=0.4.2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/static/style.css?v=0.4.2">
+<link rel="preload" href="/static/inter.woff2?v=0.4.3" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/static/style.css?v=0.4.3">
 </head>
 <body>
 <div id="app" class="app">
-  <section id="landing" class="landing">
-    <svg id="worldmap" class="worldmap" aria-hidden="true"></svg>
-    <header class="landing-header">
-      <a class="wordmark" href="/">kahal</a>
-      <nav class="landing-nav" aria-label="Site" data-i18n-aria="nav.site">
-        <button id="vibes-open" class="nav-link" type="button" data-i18n="nav.vibes">Vibes</button>
-        <button id="landing-passport" class="nav-link" type="button" data-i18n="nav.passport">Passport</button>
-        <div class="lang-wrap">
-          <button id="lang-btn" class="nav-link lang-btn" type="button" aria-haspopup="listbox" aria-expanded="false" aria-controls="lang-menu" aria-label="Language" data-i18n-aria="nav.language">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/></svg>
-            <span id="lang-code">EN</span>
-          </button>
-          <div id="lang-menu" class="lang-menu" role="listbox" aria-label="Language" data-i18n-aria="nav.language" hidden>
-            <button type="button" role="option" data-lang="en" aria-selected="true">English</button>
-            <button type="button" role="option" data-lang="es" aria-selected="false">Español</button>
-            <button type="button" role="option" data-lang="pt" aria-selected="false">Português</button>
-            <button type="button" role="option" data-lang="fr" aria-selected="false">Français</button>
-            <button type="button" role="option" data-lang="de" aria-selected="false">Deutsch</button>
-            <button type="button" role="option" data-lang="ja" aria-selected="false">日本語</button>
-            <button type="button" role="option" data-lang="ar" aria-selected="false">العربية</button>
-            <button type="button" role="option" data-lang="zh" aria-selected="false">中文</button>
-          </div>
-        </div>
-      </nav>
-    </header>
-
-    <main class="hero">
-      <div id="live-pill" class="live" hidden>
-        <span class="live-dot" aria-hidden="true"></span>
-        <span id="online-count"></span>
-      </div>
-      <p id="early-note" class="early" hidden data-i18n="live.early">You're early. Be the first to say hi.</p>
-      <h1><span data-i18n="hero.talk">Talk to a</span> <span class="accent" data-i18n="hero.stranger">stranger.</span></h1>
-      <p class="sub"><span data-i18n="hero.sub1">One tap. End-to-end encrypted in your browser.</span><br> <span data-i18n="hero.sub2">Gone when you leave.</span></p>
-      <button id="start" class="primary" type="button">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/></svg>
-        <span data-i18n="hero.start">Start Chatting</span>
-        <svg class="arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>
-      </button>
-      <p id="landing-note" class="note" role="status"></p>
-    </main>
-
-    <div class="earth-glow" aria-hidden="true"></div>
-    <img id="earth" class="earth" src="/static/earth.webp?v=0.4.2" alt="" aria-hidden="true" loading="eager" fetchpriority="high" width="1672" height="193">
-    <footer class="landing-footer">
-      <button id="about-open" class="footer-live" type="button" data-i18n="footer.live">Running live on a 35W mini-PC</button>
-      <span aria-hidden="true"> · </span>
-      <a class="footer-github" href="https://github.com/Allan-Ngugi-Nganga/kahal" target="_blank" rel="noopener" data-i18n="footer.github">Open-source on GitHub</a>
-    </footer>
-  </section>
-
-  <section id="chat-view" class="chat-view" hidden>
-    <header class="chat-header">
-      <div class="header-in">
-        <div class="peer">
-          <span id="peer-flag" class="flag" aria-hidden="true">··</span>
-          <div class="peer-text">
-            <div id="peer-name" class="peer-name">Stranger</div>
-            <div class="peer-sub"><span class="dot"></span><span id="peer-distance">Searching…</span> · <button id="seal-btn" class="seal-btn" type="button" title="End-to-end encryption verification seal" data-i18n-title="chat.seal_title" data-i18n="chat.encrypted">Encrypted</button></div>
-            <button id="voice-chip" class="voice-chip" type="button" hidden>Allow voice</button>
-          </div>
-        </div>
-        <div class="header-actions">
-          <button id="passport-open" class="text-btn" type="button">Passport (0)</button>
-          <button id="report-btn" class="text-btn" type="button" data-i18n="chat.report">Report</button>
-          <button id="share-btn" class="icon-btn" type="button" aria-label="Share" data-i18n-aria="chat.share" title="Share Passport" data-i18n-title="chat.share_passport"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h10v10"/><path d="M7 17 17 7"/></svg></button>
-          <button id="next-btn" class="next-btn" type="button" data-i18n="chat.next">Next</button>
-        </div>
-      </div>
-    </header>
-    <main id="messages" class="messages" aria-live="polite" aria-label="Encrypted conversation" data-i18n-aria="chat.messages"></main>
-    <div id="turnstile" class="turnstile" hidden></div>
-    <footer class="composer">
-      <div class="composer-in">
-        <button id="skip-btn" class="skip-btn" type="button" data-i18n="chat.skip">Skip</button>
-        <div id="recording" class="recording" hidden>
-          <span class="rec-dot" aria-hidden="true"></span>
-          <span id="rec-time" class="rec-time">0:00</span>
-          <span id="rec-level" class="rec-level" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
-          <span class="rec-hint" data-i18n="voice.hint">Slide left to cancel</span>
-        </div>
-        <input id="message-input" class="message-input" type="text" maxlength="500" placeholder="Message..." data-i18n-placeholder="chat.placeholder" autocomplete="off" autocorrect="on" autocapitalize="sentences" spellcheck="true" enterkeyhint="send" disabled>
-        <button id="mic-btn" class="mic-btn" type="button" aria-label="Record voice note" data-i18n-aria="voice.record" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><path d="M12 19v3"/></svg></button>
-        <button id="send-btn" class="send-btn" type="button" aria-label="Send message" data-i18n-aria="chat.send" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 7-7 7 7"/><path d="M12 19V5"/></svg></button>
-      </div>
-    </footer>
-  </section>
-  <audio id="voice-audio" preload="metadata" controlslist="nodownload" hidden></audio>
+<section id="landing" class="landing">
+<svg id="worldmap" class="worldmap" aria-hidden="true"></svg>
+<header class="landing-header">
+<a class="wordmark" href="/">kahal</a>
+<nav class="landing-nav" aria-label="Site" data-i18n-aria="nav.site">
+<button id="vibes-open" class="nav-link" type="button" data-i18n="nav.vibes">Vibes</button>
+<button id="landing-passport" class="nav-link" type="button" data-i18n="nav.passport">Passport</button>
+<div class="lang-wrap">
+<button id="lang-btn" class="nav-link lang-btn" type="button" aria-haspopup="listbox" aria-expanded="false" aria-controls="lang-menu" aria-label="Language" data-i18n-aria="nav.language">
+<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/></svg>
+<span id="lang-code">EN</span>
+</button>
+<div id="lang-menu" class="lang-menu" role="listbox" aria-label="Language" data-i18n-aria="nav.language" hidden>
+<button type="button" role="option" data-lang="en" aria-selected="true">English</button>
+<button type="button" role="option" data-lang="es" aria-selected="false">Español</button>
+<button type="button" role="option" data-lang="pt" aria-selected="false">Português</button>
+<button type="button" role="option" data-lang="fr" aria-selected="false">Français</button>
+<button type="button" role="option" data-lang="de" aria-selected="false">Deutsch</button>
+<button type="button" role="option" data-lang="ja" aria-selected="false">日本語</button>
+<button type="button" role="option" data-lang="ar" aria-selected="false">العربية</button>
+<button type="button" role="option" data-lang="zh" aria-selected="false">中文</button>
 </div>
-
+</div>
+</nav>
+</header>
+<main class="hero">
+<div id="live-pill" class="live" hidden>
+<span class="live-dot" aria-hidden="true"></span>
+<span id="online-count"></span>
+</div>
+<p id="early-note" class="early" hidden data-i18n="live.early">You're early. Be the first to say hi.</p>
+<h1><span data-i18n="hero.talk">Talk to a</span> <span class="accent" data-i18n="hero.stranger">stranger.</span></h1>
+<p class="sub"><span data-i18n="hero.sub1">One tap. End-to-end encrypted in your browser.</span><br> <span data-i18n="hero.sub2">Gone when you leave.</span></p>
+<button id="start" class="primary" type="button">
+<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/></svg>
+<span data-i18n="hero.start">Start Chatting</span>
+<svg class="arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>
+</button>
+<p id="landing-note" class="note" role="status"></p>
+</main>
+<div class="earth-glow" aria-hidden="true"></div>
+<img id="earth" class="earth" src="/static/earth.webp?v=0.4.3" alt="" aria-hidden="true" loading="eager" fetchpriority="high" width="1672" height="193">
+<footer class="landing-footer">
+<button id="about-open" class="footer-live" type="button" data-i18n="footer.live">Running live on a 35W mini-PC</button>
+<span aria-hidden="true"> · </span>
+<a class="footer-github" href="https://github.com/Allan-Ngugi-Nganga/kahal" target="_blank" rel="noopener" data-i18n="footer.github">Open-source on GitHub</a>
+</footer>
+</section>
+<section id="chat-view" class="chat-view" hidden>
+<header class="chat-header">
+<div class="header-in">
+<div class="peer">
+<span id="peer-flag" class="flag" aria-hidden="true">··</span>
+<div class="peer-text">
+<div id="peer-name" class="peer-name">Stranger</div>
+<div class="peer-sub"><span class="dot"></span><span id="peer-distance">Searching…</span> · <button id="seal-btn" class="seal-btn" type="button" title="End-to-end encryption verification seal" data-i18n-title="chat.seal_title" data-i18n="chat.encrypted">Encrypted</button></div>
+<button id="voice-chip" class="voice-chip" type="button" hidden>Allow voice</button>
+</div>
+</div>
+<div class="header-actions">
+<button id="passport-open" class="text-btn" type="button">Passport (0)</button>
+<button id="report-btn" class="text-btn" type="button" data-i18n="chat.report">Report</button>
+<button id="share-btn" class="icon-btn" type="button" aria-label="Share" data-i18n-aria="chat.share" title="Share Passport" data-i18n-title="chat.share_passport"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h10v10"/><path d="M7 17 17 7"/></svg></button>
+<button id="next-btn" class="next-btn" type="button" data-i18n="chat.next">Next</button>
+</div>
+</div>
+</header>
+<main id="messages" class="messages" aria-live="polite" aria-label="Encrypted conversation" data-i18n-aria="chat.messages"></main>
+<div id="turnstile" class="turnstile" hidden></div>
+<footer class="composer">
+<div class="composer-in">
+<button id="skip-btn" class="skip-btn" type="button" data-i18n="chat.skip">Skip</button>
+<div id="recording" class="recording" hidden>
+<span class="rec-dot" aria-hidden="true"></span>
+<span id="rec-time" class="rec-time">0:00</span>
+<span id="rec-level" class="rec-level" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
+<span class="rec-hint" data-i18n="voice.hint">Slide left to cancel</span>
+</div>
+<input id="message-input" class="message-input" type="text" maxlength="500" placeholder="Message..." data-i18n-placeholder="chat.placeholder" autocomplete="off" autocorrect="on" autocapitalize="sentences" spellcheck="true" enterkeyhint="send" disabled>
+<button id="mic-btn" class="mic-btn" type="button" aria-label="Record voice note" data-i18n-aria="voice.record" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><path d="M12 19v3"/></svg></button>
+<button id="send-btn" class="send-btn" type="button" aria-label="Send message" data-i18n-aria="chat.send" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 7-7 7 7"/><path d="M12 19V5"/></svg></button>
+</div>
+</footer>
+</section>
+<audio id="voice-audio" preload="metadata" controlslist="nodownload" hidden></audio>
+</div>
 <dialog id="vibes-modal" class="modal">
-  <div class="modal-head"><h2 data-i18n="vibes.title">Tonight's Friendliest Countries</h2><button class="modal-close" data-close="vibes-modal" type="button" aria-label="Close" data-i18n-aria="common.close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button></div>
-  <p class="modal-copy" data-i18n="vibes.copy">Real ratings from strangers who just finished a chat.</p>
-  <p id="vibes-empty" class="modal-copy" data-i18n="vibes.empty">No rated chats yet tonight.</p>
-  <ol id="vibes-list" class="vibes-list" hidden></ol>
-  <div class="modal-actions"><button class="ghost" data-close="vibes-modal" type="button" data-i18n="common.close">Close</button></div>
+<div class="modal-head"><h2 data-i18n="vibes.title">Tonight's Friendliest Countries</h2><button class="modal-close" data-close="vibes-modal" type="button" aria-label="Close" data-i18n-aria="common.close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button></div>
+<p class="modal-copy" data-i18n="vibes.copy">Real ratings from strangers who just finished a chat.</p>
+<p id="vibes-empty" class="modal-copy" data-i18n="vibes.empty">No rated chats yet tonight.</p>
+<ol id="vibes-list" class="vibes-list" hidden></ol>
+<div class="modal-actions"><button class="ghost" data-close="vibes-modal" type="button" data-i18n="common.close">Close</button></div>
 </dialog>
-
 <dialog id="passport-modal" class="modal">
-  <div class="modal-head"><h2 data-i18n="passport.title">Passport</h2><button class="modal-close" data-close="passport-modal" type="button" aria-label="Close" data-i18n-aria="common.close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button></div>
-  <p class="modal-copy" data-i18n="passport.copy">Your tiny record of strangers met. Stored only in this browser.</p>
-  <div class="stats-grid">
-    <div class="stat"><b id="passport-total">0</b><span data-i18n="passport.strangers_met">strangers met</span></div>
-    <div class="stat"><b id="passport-distance">0</b><span data-i18n="passport.farthest_km">farthest km</span></div>
-    <div class="stat"><b id="passport-longest">0m</b><span data-i18n="passport.longest_chat">longest chat</span></div>
-    <div class="stat"><b id="passport-countries-count">0</b><span data-i18n="passport.countries">countries</span></div>
-  </div>
-  <div id="passport-countries" class="passport-countries"></div>
-  <div id="passport-vibes" class="vibes" hidden>
-    <h3 data-i18n="vibes.title">Tonight's Friendliest Countries</h3>
-    <ol id="passport-vibes-list" class="vibes-list"></ol>
-  </div>
-  <div class="modal-actions"><button id="passport-share" class="primary small" type="button" data-i18n="passport.share">Share Passport</button><button class="ghost" data-close="passport-modal" type="button" data-i18n="common.close">Close</button></div>
+<div class="modal-head"><h2 data-i18n="passport.title">Passport</h2><button class="modal-close" data-close="passport-modal" type="button" aria-label="Close" data-i18n-aria="common.close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button></div>
+<p class="modal-copy" data-i18n="passport.copy">Your tiny record of strangers met. Stored only in this browser.</p>
+<div class="stats-grid">
+<div class="stat"><b id="passport-total">0</b><span data-i18n="passport.strangers_met">strangers met</span></div>
+<div class="stat"><b id="passport-distance">0</b><span data-i18n="passport.farthest_km">farthest km</span></div>
+<div class="stat"><b id="passport-longest">0m</b><span data-i18n="passport.longest_chat">longest chat</span></div>
+<div class="stat"><b id="passport-countries-count">0</b><span data-i18n="passport.countries">countries</span></div>
+</div>
+<div id="passport-countries" class="passport-countries"></div>
+<div id="passport-vibes" class="vibes" hidden>
+<h3 data-i18n="vibes.title">Tonight's Friendliest Countries</h3>
+<ol id="passport-vibes-list" class="vibes-list"></ol>
+</div>
+<div class="modal-actions"><button id="passport-share" class="primary small" type="button" data-i18n="passport.share">Share Passport</button><button class="ghost" data-close="passport-modal" type="button" data-i18n="common.close">Close</button></div>
 </dialog>
-
 <dialog id="about-modal" class="modal">
-  <div class="modal-head"><h2 data-i18n="about.title">Live from polaris</h2><button class="modal-close" data-close="about-modal" type="button" aria-label="Close" data-i18n-aria="common.close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button></div>
-  <p class="modal-copy" data-i18n="about.copy">A 35W mini-PC in Nairobi. Zero database, zero disk history, zero raw IP logs.</p>
-  <div class="stats-grid">
-    <div class="stat"><b id="about-online">0</b><span data-i18n="about.online">online</span></div>
-    <div class="stat"><b id="about-pairs">0</b><span data-i18n="about.active_pairs">active pairs</span></div>
-    <div class="stat"><b id="about-countries">0</b><span data-i18n="about.countries">countries</span></div>
-    <div class="stat"><b id="about-p99">0</b><span data-i18n="about.p99">p99 relay ms</span></div>
-  </div>
-  <p class="modal-copy"><a id="about-github" href="https://github.com/Allan-Ngugi-Nganga/kahal" target="_blank" rel="noopener" data-i18n="footer.github">Open-source on GitHub</a></p>
+<div class="modal-head"><h2 data-i18n="about.title">Live from polaris</h2><button class="modal-close" data-close="about-modal" type="button" aria-label="Close" data-i18n-aria="common.close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button></div>
+<p class="modal-copy" data-i18n="about.copy">A 35W mini-PC in Nairobi. Zero database, zero disk history, zero raw IP logs.</p>
+<div class="stats-grid">
+<div class="stat"><b id="about-online">0</b><span data-i18n="about.online">online</span></div>
+<div class="stat"><b id="about-pairs">0</b><span data-i18n="about.active_pairs">active pairs</span></div>
+<div class="stat"><b id="about-countries">0</b><span data-i18n="about.countries">countries</span></div>
+<div class="stat"><b id="about-p99">0</b><span data-i18n="about.p99">p99 relay ms</span></div>
+</div>
+<p class="modal-copy"><a id="about-github" href="https://github.com/Allan-Ngugi-Nganga/kahal" target="_blank" rel="noopener" data-i18n="footer.github">Open-source on GitHub</a></p>
 </dialog>
-
 <div id="toast" class="toast" role="status" hidden></div>
-<script src="/static/i18n.js?v=0.4.2" defer></script>
-<script src="/static/turnstile.js?v=0.4.2" defer></script>
-<script src="/static/voice.js?v=0.4.2" defer></script>
-<script src="/static/app.js?v=0.4.2" defer></script>
+<script src="/static/i18n.js?v=0.4.3" defer></script>
+<script src="/static/turnstile.js?v=0.4.3" defer></script>
+<script src="/static/voice.js?v=0.4.3" defer></script>
+<script src="/static/app.js?v=0.4.3" defer></script>
 </body>
 </html>
