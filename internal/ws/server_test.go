@@ -121,6 +121,9 @@ func TestUpgradeAndPairRelay(t *testing.T) {
 	if am["pair_id"] == "" || am["pair_id"] != bm["pair_id"] {
 		t.Fatalf("matched = %v / %v", am, bm)
 	}
+	if _, ok := am["peer_country"]; ok {
+		t.Fatalf("matched leaked country: %v", am)
+	}
 	iv := base64.StdEncoding.EncodeToString([]byte("0123456789ab"))
 	ct := base64.StdEncoding.EncodeToString([]byte("ciphertext-only"))
 	if err := wsutil.WriteClientText(ca, []byte(`{"type":"key","key":{"kty":"EC","crv":"P-256"}}`)); err != nil {
@@ -135,6 +138,11 @@ func TestUpgradeAndPairRelay(t *testing.T) {
 	if m := readType(t, b, "msg"); m["iv"] != iv || m["data"] != ct {
 		t.Fatalf("msg = %v", m)
 	}
+	// B replies so A has also received a message; this unlocks A's skip.
+	if err := wsutil.WriteClientText(cb, []byte(`{"type":"msg","iv":"`+iv+`","data":"`+ct+`"}`)); err != nil {
+		t.Fatal(err)
+	}
+	readType(t, a, "msg")
 	if err := wsutil.WriteClientText(ca, []byte(`{"type":"typing","typing":true}`)); err != nil {
 		t.Fatal(err)
 	}

@@ -4,10 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <title>Kahal · Talk to a stranger</title>
-<link rel="icon" href="/static/favicon.svg?v=0.4.7" type="image/svg+xml">
-<link rel="icon" href="/static/favicon.ico?v=0.4.7" sizes="48x48">
-<link rel="apple-touch-icon" href="/static/apple-touch-icon.png?v=0.4.7">
-<link rel="manifest" href="/static/manifest.webmanifest?v=0.4.7">
+<link rel="icon" href="/static/favicon.svg?v=0.4.8" type="image/svg+xml">
+<link rel="icon" href="/static/favicon.ico?v=0.4.8" sizes="48x48">
+<link rel="apple-touch-icon" href="/static/apple-touch-icon.png?v=0.4.8">
+<link rel="manifest" href="/static/manifest.webmanifest?v=0.4.8">
 <meta name="theme-color" content="#000000">
 <meta name="description" content="Talk to a stranger. End-to-end encrypted in your browser. Gone when you leave.">
 <meta property="og:type" content="website">
@@ -15,7 +15,7 @@
 <meta property="og:title" content="Kahal — Talk to a stranger">
 <meta property="og:description" content="Talk to a stranger. End-to-end encrypted in your browser. Gone when you leave.">
 <meta property="og:url" content="https://kahal.space/">
-<meta property="og:image" content="https://kahal.space/static/og.jpg?v=0.4.7">
+<meta property="og:image" content="https://kahal.space/static/og.jpg?v=0.4.8">
 <meta property="og:image:type" content="image/jpeg">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
@@ -23,11 +23,11 @@
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="Kahal — Talk to a stranger">
 <meta name="twitter:description" content="Talk to a stranger. End-to-end encrypted in your browser. Gone when you leave.">
-<meta name="twitter:image" content="https://kahal.space/static/og.jpg?v=0.4.7">
+<meta name="twitter:image" content="https://kahal.space/static/og.jpg?v=0.4.8">
 <meta name="twitter:image:alt" content="Kahal landing page: Talk to a stranger">
 <link rel="canonical" href="https://kahal.space/">
-<link rel="preload" href="/static/inter.woff2?v=0.4.7" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/static/style.css?v=0.4.7">
+<link rel="preload" href="/static/inter.woff2?v=0.4.8" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/static/style.css?v=0.4.8">
 </head>
 <body>
 <div id="app" class="app">
@@ -72,7 +72,7 @@
 <p id="landing-note" class="note" role="status"></p>
 </main>
 <div class="earth-glow" aria-hidden="true"></div>
-<img id="earth" class="earth" src="/static/earth.webp?v=0.4.7" alt="" aria-hidden="true" loading="eager" fetchpriority="high" width="1672" height="193">
+<img id="earth" class="earth" src="/static/earth.webp?v=0.4.8" alt="" aria-hidden="true" loading="eager" fetchpriority="high" width="1672" height="193">
 <footer class="landing-footer">
 <button id="about-open" class="footer-live" type="button" data-i18n="footer.live">Running live on a 35W mini-PC</button>
 <span aria-hidden="true"> · </span>
@@ -83,6 +83,11 @@
 </section>
 <section id="chat-view" class="chat-view" hidden>
 <header class="chat-header">
+<div class="chat-header-in">
+<div class="chat-intro">
+<div id="chat-headline" class="chat-headline">You're chatting with a stranger. Say hi!</div>
+<div class="chat-brandline">🔒 <span data-i18n="chat.e2ee">End-to-end encrypted</span> · <span class="chat-brand">kahal.space</span></div>
+</div>
 <div class="header-in">
 <div class="peer">
 <span id="peer-flag" class="flag" aria-hidden="true">··</span>
@@ -97,6 +102,7 @@
 <button id="report-btn" class="text-btn" type="button" data-i18n="chat.report">Report</button>
 <button id="share-btn" class="icon-btn" type="button" aria-label="Share" data-i18n-aria="chat.share" title="Share Passport" data-i18n-title="chat.share_passport"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h10v10"/><path d="M7 17 17 7"/></svg></button>
 <button id="next-btn" class="next-btn" type="button" data-i18n="chat.next">Next</button>
+</div>
 </div>
 </div>
 </header>
@@ -154,10 +160,10 @@
 <p class="modal-copy"><a id="about-github" href="https://github.com/Allan-Ngugi-Nganga/kahal" target="_blank" rel="noopener" data-i18n="footer.github">Open-source on GitHub</a></p>
 </dialog>
 <div id="toast" class="toast" role="status" hidden></div>
-<script src="/static/i18n.js?v=0.4.7" defer></script>
-<script src="/static/turnstile.js?v=0.4.7" defer></script>
-<script src="/static/voice.js?v=0.4.7" defer></script>
-<script src="/static/mapmask.js?v=0.4.7" defer></script>
-<script src="/static/app.js?v=0.4.7" defer></script>
+<script src="/static/i18n.js?v=0.4.8" defer></script>
+<script src="/static/turnstile.js?v=0.4.8" defer></script>
+<script src="/static/voice.js?v=0.4.8" defer></script>
+<script src="/static/mapmask.js?v=0.4.8" defer></script>
+<script src="/static/app.js?v=0.4.8" defer></script>
 </body>
 </html>

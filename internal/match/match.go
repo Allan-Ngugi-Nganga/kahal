@@ -19,21 +19,24 @@ import (
 )
 
 const (
-	BanDuration        = 15 * time.Minute
-	MaxCiphertextBytes = 1024
-	MaxKeyBytes        = 2048
-	MaxIVBytes         = 32
-	MaxVoiceChunks     = 12
-	MaxVoiceDurationMS = 31000
-	MaxVoiceBytes      = 80 << 10
-	MaxVoiceNotesPair  = 20
-	VoiceNoteRate      = 10 * time.Second
-	MaxTextForVoice    = 3
+	BanDuration         = 15 * time.Minute
+	MaxCiphertextBytes  = 1024
+	MaxKeyBytes         = 2048
+	MaxIVBytes          = 32
+	MaxVoiceChunks      = 12
+	MaxVoiceDurationMS  = 31000
+	MaxVoiceBytes       = 80 << 10
+	MaxVoiceNotesPair   = 20
+	VoiceNoteRate       = 10 * time.Second
+	MaxTextForVoice     = 3
+	RevealAfterMessages = 3
+	SkipCooldown        = 10 * time.Second
 )
 
 var (
 	ErrNotConnected      = errors.New("not connected")
 	ErrNotPaired         = errors.New("not paired")
+	ErrSkipCooldown      = errors.New("skip cooldown")
 	ErrShadowBanned      = errors.New("matching temporarily unavailable")
 	ErrBadFrame          = errors.New("invalid frame")
 	ErrFrameTooLarge     = errors.New("frame exceeds limit")
@@ -73,6 +76,7 @@ type Pair struct {
 	Msgs    int
 
 	TextA, TextB   int
+	revealSent     bool
 	VoiceA, VoiceB bool
 	VoiceEnabled   bool
 	voiceReadySent bool
@@ -204,8 +208,12 @@ func (m *Matchmaker) Find(id uint64) error {
 	if p == nil {
 		return ErrNotConnected
 	}
-	if m.isBannedLocked(p, time.Now()) {
+	now := time.Now()
+	if m.isBannedLocked(p, now) {
 		return ErrShadowBanned
+	}
+	if pair, ok := m.pairByPeer[id]; ok && !m.canSkipLocked(pair, id, now) {
+		return ErrSkipCooldown
 	}
 	m.removeWaiterLocked(id)
 	if pair, ok := m.pairByPeer[id]; ok {
@@ -267,18 +275,10 @@ func (m *Matchmaker) createPairLocked(a, b Peer) {
 	m.pairByPeer[a.ID()] = pair
 	m.pairByPeer[b.ID()] = pair
 
-	ca, cb := country(a), country(b)
-	dist := DistanceKm(ca, cb)
-	// Round to a tenth of a kilometre; the UI displays whole km.
-	dist = math.Round(dist*10) / 10
-	send(a, map[string]any{
-		"type": "matched", "pair_id": pair.ID,
-		"peer_country": cb, "distance_km": dist,
-	})
-	send(b, map[string]any{
-		"type": "matched", "pair_id": pair.ID,
-		"peer_country": ca, "distance_km": dist,
-	})
+	// Do not send either side's country (or the derived distance) at match
+	// start. It is revealed only after both peers have sent a few messages.
+	send(a, map[string]any{"type": "matched", "pair_id": pair.ID})
+	send(b, map[string]any{"type": "matched", "pair_id": pair.ID})
 	m.pairsFormed.Add(1)
 }
 
@@ -394,6 +394,13 @@ func (m *Matchmaker) RelayMsg(id uint64, ivB64, ciphertextB64 string) error {
 				pair.voiceReadySent = true
 				send(pair.A, map[string]any{"type": "voice_ready"})
 				send(pair.B, map[string]any{"type": "voice_ready"})
+			}
+			if !pair.revealSent && pair.TextA >= RevealAfterMessages && pair.TextB >= RevealAfterMessages {
+				pair.revealSent = true
+				ca, cb := country(pair.A), country(pair.B)
+				dist := math.Round(DistanceKm(ca, cb)*10) / 10
+				send(pair.A, map[string]any{"type": "reveal", "peer_country": cb, "distance_km": dist})
+				send(pair.B, map[string]any{"type": "reveal", "peer_country": ca, "distance_km": dist})
 			}
 		}
 		m.relayed.Add(1)
@@ -620,11 +627,18 @@ func (m *Matchmaker) Skip(id uint64) error {
 	if p == nil {
 		return ErrNotConnected
 	}
-	m.removeWaiterLocked(id)
+	now := time.Now()
+	if m.isBannedLocked(p, now) {
+		return ErrShadowBanned
+	}
 	pair, ok := m.pairByPeer[id]
 	if !ok {
 		return ErrNotPaired
 	}
+	if !m.canSkipLocked(pair, id, now) {
+		return ErrSkipCooldown
+	}
+	m.removeWaiterLocked(id)
 	msgs := pair.Msgs
 	partner := pair.other(id)
 	m.removePairLocked(pair)
@@ -633,10 +647,26 @@ func (m *Matchmaker) Skip(id uint64) error {
 		m.finished[partner.ID()] = finishedPair{pairID: pair.ID, partnerCountry: country(p), partnerKey: p.SessionKey(), msgs: msgs}
 		send(partner, map[string]any{"type": "partner_left", "messages": msgs})
 	}
-	if m.isBannedLocked(p, time.Now()) {
-		return ErrShadowBanned
-	}
 	return m.findLocked(p)
+}
+
+// canSkipLocked reports whether a paired peer has met the skip cooldown:
+// ten seconds since the match started, or one received message. TextA counts
+// ciphertext frames from A successfully relayed to B, and TextB the reverse.
+func (m *Matchmaker) canSkipLocked(pair *Pair, id uint64, now time.Time) bool {
+	if pair == nil {
+		return true
+	}
+	if now.Sub(pair.Started) >= SkipCooldown {
+		return true
+	}
+	if pair.A != nil && pair.A.ID() == id {
+		return pair.TextB >= 1
+	}
+	if pair.B != nil && pair.B.ID() == id {
+		return pair.TextA >= 1
+	}
+	return true
 }
 
 // Report records a distinct-session report against the current partner.

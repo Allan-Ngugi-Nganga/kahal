@@ -72,7 +72,7 @@ func pair(t *testing.T, m *Matchmaker, a, b *fakePeer) {
 	}
 }
 
-func TestPairingExchangesCountryAndDistance(t *testing.T) {
+func TestPairingWithholdsCountryAndDistance(t *testing.T) {
 	m := New()
 	a, b := newFake(1, "KE", "sa"), newFake(2, "US", "sb")
 	m.Connect(a)
@@ -85,18 +85,107 @@ func TestPairingExchangesCountryAndDistance(t *testing.T) {
 	}
 	am := a.next(t, "matched")
 	bm := b.next(t, "matched")
-	if am["peer_country"] != "US" || bm["peer_country"] != "KE" {
-		t.Fatalf("countries: %v / %v", am, bm)
+	if am["pair_id"] == "" || am["pair_id"] != bm["pair_id"] {
+		t.Fatalf("pair ids: %v / %v", am, bm)
 	}
-	if am["pair_id"] != bm["pair_id"] {
-		t.Fatal("pair ids differ")
-	}
-	if d, ok := am["distance_km"].(float64); !ok || d < 5000 || d > 20000 {
-		t.Fatalf("distance = %v", am["distance_km"])
+	for _, frame := range []map[string]any{am, bm} {
+		if _, ok := frame["peer_country"]; ok {
+			t.Fatalf("matched leaked country: %v", frame)
+		}
+		if _, ok := frame["distance_km"]; ok {
+			t.Fatalf("matched leaked distance: %v", frame)
+		}
 	}
 	if m.Online() != 2 || m.ActivePairs() != 1 || m.CountriesCount() != 2 {
 		t.Fatalf("stats: online=%d pairs=%d countries=%d", m.Online(), m.ActivePairs(), m.CountriesCount())
 	}
+}
+
+func TestRevealAfterThreeMessagesFromEach(t *testing.T) {
+	m := New()
+	a, b := newFake(1, "KE", "sa"), newFake(2, "US", "sb")
+	m.Connect(a)
+	m.Connect(b)
+	pair(t, m, a, b)
+	iv := base64.StdEncoding.EncodeToString([]byte("0123456789ab"))
+	ct := base64.StdEncoding.EncodeToString([]byte("cipher"))
+	// A sends two, B sends three: both thresholds are not met yet.
+	for i := 0; i < 2; i++ {
+		if err := m.RelayMsg(a.id, iv, ct); err != nil {
+			t.Fatal(err)
+		}
+		b.next(t, "msg")
+	}
+	for i := 0; i < 3; i++ {
+		if err := m.RelayMsg(b.id, iv, ct); err != nil {
+			t.Fatal(err)
+		}
+		a.next(t, "msg")
+	}
+	a.none(t, 15*time.Millisecond)
+	b.none(t, 15*time.Millisecond)
+	// A's third message triggers the reveal for both sides, exactly once.
+	if err := m.RelayMsg(a.id, iv, ct); err != nil {
+		t.Fatal(err)
+	}
+	if got := b.next(t, "msg"); got["data"] != ct {
+		t.Fatalf("msg = %v", got)
+	}
+	ar := a.next(t, "reveal")
+	br := b.next(t, "reveal")
+	if ar["peer_country"] != "US" || br["peer_country"] != "KE" {
+		t.Fatalf("reveal countries: %v / %v", ar, br)
+	}
+	if d, ok := ar["distance_km"].(float64); !ok || d < 5000 || d > 20000 {
+		t.Fatalf("reveal distance = %v", ar["distance_km"])
+	}
+	if err := m.RelayMsg(a.id, iv, ct); err != nil {
+		t.Fatal(err)
+	}
+	b.next(t, "msg")
+	a.none(t, 15*time.Millisecond)
+	b.none(t, 15*time.Millisecond)
+}
+
+func TestSkipCooldownUnlocksOnMessageOrAfterTenSeconds(t *testing.T) {
+	m := New()
+	a, b := newFake(1, "KE", "sa"), newFake(2, "US", "sb")
+	m.Connect(a)
+	m.Connect(b)
+	pair(t, m, a, b)
+	if err := m.Skip(a.id); !errors.Is(err, ErrSkipCooldown) {
+		t.Fatalf("early skip = %v, want ErrSkipCooldown", err)
+	}
+	if err := m.Find(a.id); !errors.Is(err, ErrSkipCooldown) {
+		t.Fatalf("early find = %v, want ErrSkipCooldown", err)
+	}
+	if m.ActivePairs() != 1 || m.QueueLen() != 0 {
+		t.Fatalf("cooldown changed state: pairs=%d queue=%d", m.ActivePairs(), m.QueueLen())
+	}
+	// One received message unlocks the sender of the skip.
+	iv := base64.StdEncoding.EncodeToString([]byte("0123456789ab"))
+	ct := base64.StdEncoding.EncodeToString([]byte("cipher"))
+	if err := m.RelayMsg(b.id, iv, ct); err != nil {
+		t.Fatal(err)
+	}
+	a.next(t, "msg")
+	if err := m.Skip(a.id); err != nil {
+		t.Fatalf("skip after receiving a message: %v", err)
+	}
+	b.next(t, "partner_left")
+	m.Disconnect(a.id)
+	m.Disconnect(b.id)
+
+	c, d := newFake(3, "KE", "sc"), newFake(4, "US", "sd")
+	m.Connect(c)
+	m.Connect(d)
+	pair(t, m, c, d)
+	p := m.pairByPeer[c.id]
+	p.Started = time.Now().Add(-SkipCooldown - time.Millisecond)
+	if err := m.Skip(c.id); err != nil {
+		t.Fatalf("skip after cooldown: %v", err)
+	}
+	d.next(t, "partner_left")
 }
 
 func TestSingleGlobalQueueIgnoresTopic(t *testing.T) {
@@ -130,6 +219,12 @@ func TestSkipNotifiesPartnerAndRequeuesSender(t *testing.T) {
 	m.Connect(b)
 	m.Connect(c)
 	pair(t, m, a, b)
+	iv := base64.StdEncoding.EncodeToString([]byte("0123456789ab"))
+	ct := base64.StdEncoding.EncodeToString([]byte("cipher"))
+	if err := m.RelayMsg(b.id, iv, ct); err != nil {
+		t.Fatal(err)
+	}
+	a.next(t, "msg")
 	if err := m.Skip(a.id); err != nil {
 		t.Fatal(err)
 	}
@@ -143,7 +238,7 @@ func TestSkipNotifiesPartnerAndRequeuesSender(t *testing.T) {
 	if err := m.Find(c.id); err != nil {
 		t.Fatal(err)
 	}
-	if got := a.next(t, "matched"); got["peer_country"] != "DE" {
+	if got := a.next(t, "matched"); got["pair_id"] == "" {
 		t.Fatalf("A new match = %v", got)
 	}
 	c.next(t, "matched")
@@ -280,6 +375,7 @@ func TestRatingRequiresSixMessagesAndOnce(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	m.pairByPeer[a.id].Started = time.Now().Add(-SkipCooldown - time.Millisecond)
 	if err := m.Skip(a.id); err != nil {
 		t.Fatal(err)
 	}
@@ -303,6 +399,7 @@ func TestRatingRequiresSixMessagesAndOnce(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	m.pairByPeer[c.id].Started = time.Now().Add(-SkipCooldown - time.Millisecond)
 	if err := m.Skip(c.id); err != nil {
 		t.Fatal(err)
 	}
@@ -350,6 +447,7 @@ func TestTopCountriesThresholdOrderingAndConcurrency(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
+			m.pairByPeer[target.id].Started = time.Now().Add(-SkipCooldown - time.Millisecond)
 			if err := m.Skip(target.id); err != nil {
 				t.Fatal(err)
 			}

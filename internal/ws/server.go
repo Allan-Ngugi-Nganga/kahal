@@ -716,6 +716,8 @@ func (s *Server) sendError(c *client, err error) {
 		msg = "Matching is temporarily unavailable. Try again later."
 	case errors.Is(err, match.ErrNotPaired):
 		msg = "You are not in a chat."
+	case errors.Is(err, match.ErrSkipCooldown):
+		msg = "You can skip after 10 seconds or once you receive a message."
 	case errors.Is(err, match.ErrFrameTooLarge):
 		msg = "Frame is too large."
 	case errors.Is(err, match.ErrBadFrame):

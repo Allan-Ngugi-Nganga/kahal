@@ -94,11 +94,11 @@ Browser A                    Kahal single Go binary                 Browser B
 
 Client to server:
 
-- `{"type":"find"}` (any legacy `topic` field is ignored)
+- `{"type":"find"}` (any legacy `topic` field is ignored; while paired, leaves only after the skip cooldown)
 - `{"type":"key","key":"<base64 raw public key>"}`
 - `{"type":"msg","iv":"<base64 12-byte IV>","data":"<base64 AES-GCM ciphertext>"}` (`ciphertext` is accepted as an alias for `data`; <=1024 decoded bytes)
 - `{"type":"typing","typing":true}`
-- `{"type":"skip"}` (tears down pair, partner gets `partner_left` with the exchanged message count, sender is re-queued in the global queue)
+- `{"type":"skip"}` (tears down pair, partner gets `partner_left` with the exchanged message count, sender is re-queued in the global queue; rejected until 10 seconds into the match or one received message)
 - `{"type":"report"}` (reports current partner, regardless of message type)
 - `{"type":"rate","good":true}` (once per finished pair, >=6 messages; credits partner country; `good:false` counts a rated chat without a good point)
 - `{"type":"voice_ok"}` / `{"type":"voice_off"}` (pair voice consent; enabled only when both consent)
@@ -109,7 +109,8 @@ Client to server:
 Server to client:
 
 - `welcome` (`id`, `country`)
-- `matched` (`pair_id`, `peer_country`, `distance_km`)
+- `matched` (`pair_id`; country and distance are withheld until reveal)
+- `reveal` (`peer_country`, `distance_km`; sent once both peers have sent at least 3 ciphertext messages)
 - `key`, `msg`, `typing`, `vn_start`, `vn_chunk`, `vn_end` relayed from the partner
 - `voice_ready` (both sides have sent 3+ text messages), `voice_ok` (`enabled`, `you`, `peer`), `voice_off`
 - `partner_left` (`messages` count lets the client show the 6+ end-of-chat bar)

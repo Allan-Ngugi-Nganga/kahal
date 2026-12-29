@@ -26,6 +26,8 @@ type Notice = { kind: "searching" | "partner_left" | "status"; text?: string; me
 type Lang = "en" | "es" | "pt" | "fr" | "de" | "ja" | "ar" | "zh";
 
 const LANG_CODES: Lang[] = ["en", "es", "pt", "fr", "de", "ja", "ar", "zh"];
+const SKIP_COOLDOWN_MS = 10000;
+const ICEBREAKERS = (((window as any).KAHAL_ICEBREAKERS || []) as string[]);
 const I18N = ((window as any).KAHAL_I18N || {}) as Record<string, Record<string, string>>;
 let lang: Lang = "en";
 function t(key: string): string { return I18N[lang]?.[key] ?? I18N.en?.[key] ?? key; }
@@ -70,6 +72,7 @@ const landingPassport = $<HTMLButtonElement>("landing-passport");
 const peerFlag = $<HTMLElement>("peer-flag");
 const peerName = $<HTMLElement>("peer-name");
 const peerDistance = $<HTMLElement>("peer-distance");
+const chatHeadline = $<HTMLElement>("chat-headline");
 const toastEl = $<HTMLElement>("toast");
 const livePill = $<HTMLElement>("live-pill");
 const earlyNote = $<HTMLElement>("early-note");
@@ -111,6 +114,11 @@ let pendingFind = false;
 let retry = 1200;
 let matchStart = 0;
 let matchActive = false;
+let revealed = false;
+let matchCounted = false;
+let receivedAny = false;
+let icebreaker = "";
+let skipCooldownTimer = 0;
 let passport: PassportData = loadPassport();
 let topCountries: TopCountry[] = [];
 let lastTelemetry: Telemetry | null = null;
@@ -144,11 +152,22 @@ function savePassport(): void {
 
 function flagEmoji(code: string): string {
   const c = (code || "XX").toUpperCase();
-  if (!/^[A-Z]{2}$/.test(c) || c === "XX") return "··";
-  return c;
+  if (!/^[A-Z]{2}$/.test(c) || c === "XX") return "🌍";
+  return String.fromCodePoint(...[...c].map((ch) => 0x1f1e6 + ch.charCodeAt(0) - 65));
 }
 function countryName(code: string): string {
+  if (code.toUpperCase() === "XX") return t("chat.earth");
   try { return regionNames?.of(code.toUpperCase()) || code; } catch { return code; }
+}
+function placeLabel(code: string): string {
+  const c = (code || "XX").toUpperCase();
+  if (!/^[A-Z]{2}$/.test(c) || c === "XX") return t("chat.earth");
+  return `${flagEmoji(c)} ${countryName(c)}`;
+}
+function pickIcebreaker(pair: string): string {
+  let h = 0;
+  for (let i = 0; i < pair.length; i++) h = (h * 31 + pair.charCodeAt(i)) >>> 0;
+  return ICEBREAKERS[h % ICEBREAKERS.length] || "";
 }
 function paintVibes(list: TopCountry[]): void {
   topCountries = Array.isArray(list) ? list : [];
@@ -197,12 +216,17 @@ function showToast(text: string, ms = 2200): void {
 function landingNote(text: string): void { $<HTMLElement>("landing-note").textContent = text; }
 
 function updateHeader(): void {
-  const flag = flagEmoji(peerCountry);
-  peerFlag.textContent = flag;
-  if (paired || peerCountry !== "XX") peerName.textContent = `${t("chat.stranger")} · ${peerCountry}`;
-  else peerName.textContent = t("chat.stranger");
+  peerFlag.textContent = revealed ? flagEmoji(peerCountry) : "··";
+  peerName.textContent = revealed ? countryName(peerCountry) : t("chat.stranger");
+  chatHeadline.textContent = revealed
+    ? tReplace("chat.header_after", { country: placeLabel(peerCountry) })
+    : t("chat.header_before");
   if (paired) {
-    peerDistance.textContent = tReplace("chat.km_away", { km: Math.round(distanceKm) });
+    if (revealed && peerCountry !== "XX") {
+      peerDistance.textContent = tReplace("chat.km_away", { km: Math.round(distanceKm) });
+    } else {
+      peerDistance.textContent = t("chat.connected");
+    }
   } else if (searching) {
     peerDistance.textContent = t("chat.searching");
   } else {
@@ -211,6 +235,28 @@ function updateHeader(): void {
   sealBtn.textContent = seal || t("chat.encrypted");
   updatePassportUI();
   voice?.updateChip();
+  updateSkipCooldown();
+}
+
+function stopSkipCooldown(): void {
+  window.clearTimeout(skipCooldownTimer);
+  skipCooldownTimer = 0;
+}
+
+function skipRemainingMs(): number {
+  if (!paired || receivedAny || !matchStart) return 0;
+  return Math.max(0, SKIP_COOLDOWN_MS - (Date.now() - matchStart));
+}
+
+function updateSkipCooldown(): void {
+  stopSkipCooldown();
+  const remaining = skipRemainingMs();
+  const locked = remaining > 0;
+  for (const btn of [skipBtn, nextBtn]) {
+    btn.disabled = locked;
+    btn.setAttribute("aria-disabled", String(locked));
+  }
+  if (locked) skipCooldownTimer = window.setTimeout(updateSkipCooldown, 100);
 }
 
 function setComposerEnabled(on: boolean): void {
@@ -253,6 +299,10 @@ function recordMatch(country: string, dist: number): void {
   updatePassportUI();
 }
 function finishMatch(): void {
+  if (paired && !matchCounted) {
+    matchCounted = true;
+    recordMatch("XX", 0);
+  }
   if (matchActive && matchStart) {
     const sec = Math.max(1, Math.round((Date.now() - matchStart) / 1000));
     passport.longestSec = Math.max(passport.longestSec, sec);
@@ -261,6 +311,7 @@ function finishMatch(): void {
   }
   matchActive = false;
   matchStart = 0;
+  stopSkipCooldown();
 }
 
 function makeReportButton(): HTMLButtonElement {
@@ -288,6 +339,12 @@ function renderMessages(): void {
   messagesEl.textContent = "";
   const inner = document.createElement("div");
   inner.className = "messages-inner";
+  if (icebreaker && paired) {
+    const ice = document.createElement("div");
+    ice.className = "icebreaker-row";
+    ice.textContent = icebreaker;
+    inner.appendChild(ice);
+  }
   for (let i = 0; i < messages.length; i++) {
     const m = messages[i];
     const prev = i > 0 ? messages[i - 1] : null;
@@ -432,6 +489,10 @@ function startSearchState(): void {
   paired = false;
   searching = true;
   peerCountry = "XX";
+  revealed = false;
+  matchCounted = false;
+  receivedAny = false;
+  icebreaker = "";
   distanceKm = 0;
   pairId = "";
   messages = [];
@@ -463,6 +524,11 @@ function showPartnerLeft(messagesCount = 0): void {
   paired = false;
   searching = false;
   partnerTyping = false;
+  revealed = false;
+  receivedAny = false;
+  icebreaker = "";
+  peerCountry = "XX";
+  distanceKm = 0;
   clearCrypto();
   setComposerEnabled(false);
   ratedThisPair = false;
@@ -486,11 +552,14 @@ async function startMatch(msg: any): Promise<void> {
   paired = true;
   searching = false;
   pairId = typeof msg.pair_id === "string" ? msg.pair_id : "";
-  peerCountry = typeof msg.peer_country === "string" ? msg.peer_country.toUpperCase() : "XX";
-  distanceKm = Number(msg.distance_km) || 0;
+  peerCountry = "XX";
+  distanceKm = 0;
+  revealed = false;
+  matchCounted = false;
+  receivedAny = false;
+  icebreaker = pickIcebreaker(pairId);
   matchStart = Date.now();
   matchActive = true;
-  recordMatch(peerCountry, distanceKm);
   setComposerEnabled(false);
   updateHeader();
   renderMessages();
@@ -555,12 +624,28 @@ async function onMsgFrame(msg: any): Promise<void> {
     recvCounter = decoded.counter;
     partnerTyping = false;
     messages.push({ me: false, text: decoded.text, ts: Date.now() });
+    receivedAny = true;
+    updateSkipCooldown();
     voice?.onTextReceived();
     if (messages.length > 250) messages = messages.slice(-250);
     renderMessages();
   } catch {
     showToast(t("toast.decrypt_failed"));
   }
+}
+
+function onReveal(msg: any): void {
+  if (!paired) return;
+  const code = typeof msg.peer_country === "string" ? msg.peer_country.toUpperCase() : "XX";
+  peerCountry = /^[A-Z]{2}$/.test(code) ? code : "XX";
+  distanceKm = Number(msg.distance_km) || 0;
+  revealed = true;
+  if (!matchCounted) {
+    matchCounted = true;
+    recordMatch(peerCountry, distanceKm);
+  }
+  updateHeader();
+  renderMessages();
 }
 
 function handleFrame(msg: any): void {
@@ -572,6 +657,9 @@ function handleFrame(msg: any): void {
       break;
     case "matched":
       void startMatch(msg);
+      break;
+    case "reveal":
+      onReveal(msg);
       break;
     case "key":
       onKeyFrame(msg);
@@ -764,6 +852,7 @@ function resetSkip(): void {
   skipBtn.classList.remove("sure");
 }
 function doNext(): void {
+  if (paired && skipRemainingMs() > 0) return;
   resetNext();
   resetSkip();
   if (paired) {
