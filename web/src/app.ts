@@ -1042,14 +1042,21 @@ function init(): void {
     const startBtn = $<HTMLButtonElement>("start");
     startBtn.disabled = true;
     landingNote("");
+    startFind();
     try {
       const token = await getTurnstileToken();
       if (token === null) {
+        inChat = false;
+        searching = false;
+        pendingFind = false;
+        document.body.classList.remove("in-chat");
+        chatView.hidden = true;
+        landing.hidden = false;
+        $<HTMLElement>("turnstile").hidden = true;
         landingNote(t("toast.verify_failed"));
         return;
       }
       $<HTMLElement>("turnstile").hidden = true;
-      startFind();
       await connectWS(token);
     } finally {
       startingChat = false;
