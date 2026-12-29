@@ -13,9 +13,10 @@ Anonymous 1-on-1 chat with a random stranger. No signup, end-to-end encrypted in
 - **Nothing stored.** No database and no disk writes. When you leave, the chat is gone.
 
 <p align="center">
-  <img src="docs/chat-mobile.png" alt="Kahal chat on mobile, with text and a voice note" width="30%">
-  &nbsp;&nbsp;
-  <img src="docs/chat-desktop.png" alt="Kahal chat on desktop, with text and a voice note" width="66%">
+  <img src="docs/chat-mobile.png" alt="Kahal chat on mobile, with text and a voice note" width="240">
+</p>
+<p align="center">
+  <img src="docs/chat-desktop.png" alt="Kahal chat on desktop, with text and a voice note" width="540">
 </p>
 
 ## Why
