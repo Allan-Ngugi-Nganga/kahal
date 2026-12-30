@@ -34,7 +34,7 @@ import (
 	"github.com/Allan-Ngugi-Nganga/kahal/web"
 )
 
-var version = "0.4.9"
+var version = "0.4.10"
 
 const repoURL = "https://github.com/Allan-Ngugi-Nganga/kahal"
 
@@ -66,9 +66,26 @@ func main() {
 	shutdownRaw := flag.String("shutdown-at", os.Getenv("KAHAL_SHUTDOWN_AT"), "RFC3339 timestamp for the hard stop")
 	workers := flag.Int("workers", runtime.GOMAXPROCS(0)*2, "epoll/read worker pool size")
 	showVersion := flag.Bool("version", false, "print version")
+	showStats := flag.Bool("stats", false, "print the daily aggregate stats report and exit (read-only)")
 	flag.Parse()
 	if *showVersion {
 		fmt.Printf("kahal v%s\n", version)
+		return
+	}
+	if *showStats {
+		store := stats.New(os.Getenv("KAHAL_VALKEY_ADDR"))
+		if store == nil {
+			log.Fatal("kahal: --stats requires KAHAL_VALKEY_ADDR")
+		}
+		sctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		report, err := store.ReadOnlyReport(sctx, time.Now())
+		if err != nil {
+			log.Fatalf("kahal: stats: %v", err)
+		}
+		enc := json.NewEncoder(os.Stdout)
+		enc.SetIndent("", "  ")
+		_ = enc.Encode(report)
 		return
 	}
 	ws.ConfigureLimits()

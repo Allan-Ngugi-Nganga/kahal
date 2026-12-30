@@ -165,8 +165,9 @@ Environment:
 - `KAHAL_MAX_CONN_PER_IP` concurrent connections per client IP, default `8`.
 - `KAHAL_TRUSTED_CIDRS` trusted proxy CIDRs for `CF-IPCountry` / `X-Forwarded-For`; default `127.0.0.1/32,::1/128,172.18.0.0/16,172.17.0.0/16,10.0.2.0/24`.
 - `KAHAL_SHUTDOWN_AT` fallback for `--shutdown-at`.
-- `KAHAL_VALKEY_ADDR` Valkey address for daily aggregate stats, for example `valkey:6379` on polaris; empty disables stats. Only aggregate counters are stored: daily keys use UTC dates, hourly `queue_joins`/`pairs_formed` buckets use EAT dates. Never IPs, user IDs, cookies or message content.
+- `KAHAL_VALKEY_ADDR` Valkey address for daily aggregate stats, for example `kahal-valkey:6379` on polaris; empty disables stats. Only aggregate counters are stored: daily keys use UTC dates, hourly `queue_joins`/`pairs_formed` buckets use EAT dates. Never IPs, user IDs, cookies or message content.
 - `KAHAL_ADMIN_TOKEN` bearer token for `GET /admin/stats` on the loopback-only admin listener; empty disables the endpoint. Example: `curl -H "Authorization: Bearer $KAHAL_ADMIN_TOKEN" http://127.0.0.1:6060/admin/stats` (from a shell with access to the admin listener).
+- `--stats` prints the daily aggregate stats report from Valkey and exits without starting the server or writing counters. In the distroless container: `docker exec kahal /kahal --stats`.
 
 Secrets are read from the environment and never logged.
 

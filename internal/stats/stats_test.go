@@ -3,6 +3,7 @@ package stats
 import (
 	"bufio"
 	"context"
+	"errors"
 	"fmt"
 	"net"
 	"strconv"
@@ -278,5 +279,152 @@ func TestValkeyBackendRoundTrip(t *testing.T) {
 	}
 	if got := rep.HourlyEAT["2026-12-30"]["20"]; got.QueueJoins != 1 || got.PairsFormed != 1 {
 		t.Fatalf("hourly = %+v", got)
+	}
+}
+
+type flakyBackend struct {
+	inner     *memoryBackend
+	mu        sync.Mutex
+	failAfter int // -1 = healthy; otherwise fail from this write index
+	writes    int
+}
+
+func (b *flakyBackend) allowWrite() error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.failAfter >= 0 && b.writes >= b.failAfter {
+		return errors.New("valkey outage")
+	}
+	b.writes++
+	return nil
+}
+
+func (b *flakyBackend) writeCount() int {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.writes
+}
+
+func (b *flakyBackend) recover() {
+	b.mu.Lock()
+	b.failAfter = -1
+	b.mu.Unlock()
+}
+
+func (b *flakyBackend) HIncrBy(ctx context.Context, key, field string, n int64) error {
+	if err := b.allowWrite(); err != nil {
+		return err
+	}
+	return b.inner.HIncrBy(ctx, key, field, n)
+}
+func (b *flakyBackend) HMax(ctx context.Context, key, field string, n int64) error {
+	if err := b.allowWrite(); err != nil {
+		return err
+	}
+	return b.inner.HMax(ctx, key, field, n)
+}
+func (b *flakyBackend) SAdd(ctx context.Context, key string, members []string) error {
+	if err := b.allowWrite(); err != nil {
+		return err
+	}
+	return b.inner.SAdd(ctx, key, members)
+}
+func (b *flakyBackend) HGetAll(ctx context.Context, key string) (map[string]string, error) {
+	return b.inner.HGetAll(ctx, key)
+}
+func (b *flakyBackend) SCard(ctx context.Context, key string) (int64, error) {
+	return b.inner.SCard(ctx, key)
+}
+
+func TestFlushRetainsCountersDuringOutage(t *testing.T) {
+	now := time.Date(2026, 12, 30, 17, 15, 0, 0, time.UTC)
+	b := &flakyBackend{inner: newMemoryBackend(), failAfter: 0}
+	s := newStore(b, func() time.Time { return now })
+	ctx := context.Background()
+	s.LandingView()
+	s.QueueJoin()
+	s.PairFormed()
+	s.MessageRelayed()
+	s.CountrySeen("KE")
+	s.ObserveOnline(5)
+	s.QueueAbandon(2 * time.Second)
+	if err := s.Flush(ctx); err == nil {
+		t.Fatal("flush during outage unexpectedly succeeded")
+	}
+	// The failed batch must still be buffered and merged with new increments.
+	s.LandingView()
+	s.MessageRelayed()
+	s.QueueJoin()
+	s.CountrySeen("US")
+	s.ObserveOnline(8)
+	s.QueueAbandon(4 * time.Second)
+	b.recover()
+	rep, err := s.Report(ctx, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rep.Today.LandingViews != 2 || rep.Today.QueueJoins != 2 || rep.Today.PairsFormed != 1 ||
+		rep.Today.MessagesRelayed != 2 || rep.Today.CountriesSeen != 2 ||
+		rep.Today.PeakConcurrentUsers != 8 || rep.Today.QueueAbandons != 2 ||
+		rep.Today.AvgWaitBeforeLeavingSeconds != 3 {
+		t.Fatalf("after outage recovery = %+v", rep.Today)
+	}
+	if got := rep.HourlyEAT["2026-12-30"]["20"]; got.QueueJoins != 2 || got.PairsFormed != 1 {
+		t.Fatalf("hourly after outage = %+v", got)
+	}
+}
+
+func TestFlushRetainsUnwrittenCountersAfterPartialWrite(t *testing.T) {
+	now := time.Date(2026, 12, 30, 17, 15, 0, 0, time.UTC)
+	b := &flakyBackend{inner: newMemoryBackend(), failAfter: 2}
+	s := newStore(b, func() time.Time { return now })
+	ctx := context.Background()
+	s.LandingView()
+	s.QueueJoin()
+	s.PairFormed()
+	s.MessageRelayed()
+	s.CountrySeen("KE")
+	s.ObserveOnline(5)
+	if err := s.Flush(ctx); err == nil {
+		t.Fatal("partial flush unexpectedly succeeded")
+	}
+	// Add concurrent increments while the unwritten remainder is buffered.
+	s.LandingView()
+	s.PairFormed()
+	s.MessageRelayed()
+	s.CountrySeen("US")
+	s.ObserveOnline(9)
+	b.recover()
+	rep, err := s.Report(ctx, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rep.Today.LandingViews != 2 || rep.Today.QueueJoins != 1 || rep.Today.PairsFormed != 2 ||
+		rep.Today.MessagesRelayed != 2 || rep.Today.CountriesSeen != 2 ||
+		rep.Today.PeakConcurrentUsers != 9 {
+		t.Fatalf("after partial write recovery = %+v", rep.Today)
+	}
+}
+
+func TestReadOnlyReportDoesNotWriteOrFlush(t *testing.T) {
+	now := time.Date(2026, 12, 30, 17, 15, 0, 0, time.UTC)
+	b := &flakyBackend{inner: newMemoryBackend(), failAfter: -1}
+	s := newStore(b, func() time.Time { return now })
+	s.LandingView()
+	rep, err := s.ReadOnlyReport(context.Background(), now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b.writeCount() != 0 {
+		t.Fatalf("read-only report wrote %d commands", b.writeCount())
+	}
+	if rep.Today.LandingViews != 0 {
+		t.Fatalf("unflushed landing view visible: %+v", rep.Today)
+	}
+	if _, err := s.Report(context.Background(), now); err != nil {
+		t.Fatal(err)
+	}
+	if b.writeCount() == 0 {
+		t.Fatal("normal report did not flush")
 	}
 }

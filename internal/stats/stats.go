@@ -214,7 +214,10 @@ func (s *Store) ObserveOnline(n int) {
 }
 
 // Flush moves the in-memory deltas to Valkey. The network calls happen
-// outside the mutex, so the hot path only ever touches memory.
+// outside the mutex, so the hot path only ever touches memory. Successful
+// writes are removed from the outgoing batch; whatever remains on an error is
+// merged back into the live buffers, so a partial failure cannot lose or
+// double-count counters. Concurrent increments for the same day are added.
 func (s *Store) Flush(ctx context.Context) error {
 	if s == nil {
 		return nil
@@ -223,25 +226,40 @@ func (s *Store) Flush(ctx context.Context) error {
 	daily, hourly := s.daily, s.hourly
 	s.daily, s.hourly = map[string]*dayDelta{}, map[string]map[string]int64{}
 	s.mu.Unlock()
+	err := s.flush(ctx, daily, hourly)
+	if err != nil {
+		s.mu.Lock()
+		mergeDaily(s.daily, daily)
+		mergeHourly(s.hourly, hourly)
+		s.mu.Unlock()
+	}
+	return err
+}
+
+func (s *Store) flush(ctx context.Context, daily map[string]*dayDelta, hourly map[string]map[string]int64) error {
 	for date, d := range daily {
 		key := dailyPrefix + date
 		for field, n := range d.inc {
 			if n == 0 {
+				delete(d.inc, field)
 				continue
 			}
 			if err := s.backend.HIncrBy(ctx, key, field, n); err != nil {
 				return err
 			}
+			delete(d.inc, field)
 		}
 		if d.waitMS > 0 {
 			if err := s.backend.HIncrBy(ctx, key, "queue_wait_ms_total", d.waitMS); err != nil {
 				return err
 			}
+			d.waitMS = 0
 		}
 		if d.peak > 0 {
 			if err := s.backend.HMax(ctx, key, "peak_concurrent_users", d.peak); err != nil {
 				return err
 			}
+			d.peak = 0
 		}
 		if len(d.countries) > 0 {
 			members := make([]string, 0, len(d.countries))
@@ -251,28 +269,86 @@ func (s *Store) Flush(ctx context.Context) error {
 			if err := s.backend.SAdd(ctx, countriesPrefix+date, members); err != nil {
 				return err
 			}
+			d.countries = map[string]struct{}{}
 		}
 	}
 	for date, h := range hourly {
 		key := hourlyPrefix + date
 		for field, n := range h {
 			if n == 0 {
+				delete(h, field)
 				continue
 			}
 			if err := s.backend.HIncrBy(ctx, key, field, n); err != nil {
 				return err
 			}
+			delete(h, field)
 		}
 	}
 	return nil
 }
 
+func mergeDaily(dst, src map[string]*dayDelta) {
+	for date, d := range src {
+		if len(d.inc) == 0 && d.waitMS == 0 && d.peak == 0 && len(d.countries) == 0 {
+			continue
+		}
+		t := dst[date]
+		if t == nil {
+			t = &dayDelta{inc: map[string]int64{}, countries: map[string]struct{}{}}
+			dst[date] = t
+		}
+		for field, n := range d.inc {
+			if n != 0 {
+				t.inc[field] += n
+			}
+		}
+		t.waitMS += d.waitMS
+		if d.peak > t.peak {
+			t.peak = d.peak
+		}
+		for code := range d.countries {
+			t.countries[code] = struct{}{}
+		}
+	}
+}
+
+func mergeHourly(dst, src map[string]map[string]int64) {
+	for date, h := range src {
+		if len(h) == 0 {
+			continue
+		}
+		t := dst[date]
+		if t == nil {
+			t = map[string]int64{}
+			dst[date] = t
+		}
+		for field, n := range h {
+			if n != 0 {
+				t[field] += n
+			}
+		}
+	}
+}
+
 func (s *Store) Report(ctx context.Context, now time.Time) (Report, error) {
+	return s.report(ctx, now, true)
+}
+
+// ReadOnlyReport reads Valkey without flushing pending in-memory counters.
+// It is used by the `--stats` CLI flag so the command never writes.
+func (s *Store) ReadOnlyReport(ctx context.Context, now time.Time) (Report, error) {
+	return s.report(ctx, now, false)
+}
+
+func (s *Store) report(ctx context.Context, now time.Time, flush bool) (Report, error) {
 	if s == nil {
 		return Report{}, nil
 	}
-	if err := s.Flush(ctx); err != nil {
-		return Report{}, err
+	if flush {
+		if err := s.Flush(ctx); err != nil {
+			return Report{}, err
+		}
 	}
 	utcToday := now.UTC()
 	yesterday := utcToday.AddDate(0, 0, -1)
