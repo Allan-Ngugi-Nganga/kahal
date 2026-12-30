@@ -67,6 +67,17 @@ type Peer interface {
 	SessionKey() string
 }
 
+// Stats receives aggregate-only events. Implementations must stay in memory
+// on the hot path and flush to durable storage asynchronously.
+type Stats interface {
+	QueueJoin()
+	QueueAbandon(wait time.Duration)
+	PairFormed()
+	MessageRelayed()
+	ChatEnded(duration time.Duration)
+	CountrySeen(code string)
+}
+
 // Pair is one live 1-to-1 match. Voice fields are RAM-only per-pair state;
 // no audio bytes are ever retained here.
 type Pair struct {
@@ -108,7 +119,8 @@ type finishedPair struct {
 }
 
 type waiter struct {
-	peer Peer
+	peer       Peer
+	enqueuedAt time.Time
 }
 
 type voiceNote struct {
@@ -146,6 +158,7 @@ type Matchmaker struct {
 
 	relayed     atomic.Uint64
 	pairsFormed atomic.Uint64
+	stats       Stats
 }
 
 func New() *Matchmaker {
@@ -163,6 +176,13 @@ func New() *Matchmaker {
 	return m
 }
 
+// SetStats installs the optional aggregate stats sink.
+func (m *Matchmaker) SetStats(s Stats) {
+	m.mu.Lock()
+	m.stats = s
+	m.mu.Unlock()
+}
+
 // Connect registers a live connection. It is called once after a WebSocket
 // upgrade and before the first frame is processed.
 func (m *Matchmaker) Connect(p Peer) {
@@ -171,7 +191,11 @@ func (m *Matchmaker) Connect(p Peer) {
 	}
 	m.mu.Lock()
 	m.peers[p.ID()] = p
+	st := m.stats
 	m.mu.Unlock()
+	if st != nil {
+		st.CountrySeen(country(p))
+	}
 }
 
 // Disconnect removes a connection, cleans up its queue/pair entry and tells
@@ -185,6 +209,11 @@ func (m *Matchmaker) Disconnect(id uint64) {
 	leaving := m.peers[id]
 	delete(m.peers, id)
 	delete(m.finished, id)
+	if w := m.waiters[id]; w != nil {
+		if m.stats != nil {
+			m.stats.QueueAbandon(time.Since(w.enqueuedAt))
+		}
+	}
 	m.removeWaiterLocked(id)
 	if pair, ok := m.pairByPeer[id]; ok {
 		partner := pair.other(id)
@@ -228,7 +257,11 @@ func (m *Matchmaker) Find(id uint64) error {
 			send(partner, map[string]any{"type": "partner_left", "messages": msgs})
 		}
 	}
-	return m.findLocked(p)
+	err := m.findLocked(p)
+	if err == nil && m.stats != nil {
+		m.stats.QueueJoin()
+	}
+	return err
 }
 
 func (m *Matchmaker) findLocked(p Peer) error {
@@ -246,7 +279,7 @@ func (m *Matchmaker) findLocked(p Peer) error {
 		return nil
 	}
 	m.nextToken++
-	m.waiters[p.ID()] = &waiter{peer: p}
+	m.waiters[p.ID()] = &waiter{peer: p, enqueuedAt: time.Now()}
 	m.queue = append(m.queue, m.waiters[p.ID()])
 	return nil
 }
@@ -280,6 +313,9 @@ func (m *Matchmaker) createPairLocked(a, b Peer) {
 	send(a, map[string]any{"type": "matched", "pair_id": pair.ID})
 	send(b, map[string]any{"type": "matched", "pair_id": pair.ID})
 	m.pairsFormed.Add(1)
+	if m.stats != nil {
+		m.stats.PairFormed()
+	}
 }
 
 func (p *Pair) other(id uint64) Peer {
@@ -299,9 +335,15 @@ func (m *Matchmaker) removePairLocked(p *Pair) {
 	if p == nil {
 		return
 	}
+	if _, ok := m.pairs[p.ID]; !ok {
+		return
+	}
 	delete(m.pairs, p.ID)
 	delete(m.pairByPeer, p.A.ID())
 	delete(m.pairByPeer, p.B.ID())
+	if m.stats != nil && !p.Started.IsZero() {
+		m.stats.ChatEnded(time.Since(p.Started))
+	}
 }
 
 func (m *Matchmaker) removeWaiterFromQueueLocked(w *waiter) {
@@ -404,6 +446,9 @@ func (m *Matchmaker) RelayMsg(id uint64, ivB64, ciphertextB64 string) error {
 			}
 		}
 		m.relayed.Add(1)
+		if m.stats != nil {
+			m.stats.MessageRelayed()
+		}
 	}
 	m.noteLatency(time.Since(start))
 	return nil

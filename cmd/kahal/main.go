@@ -28,12 +28,13 @@ import (
 
 	"github.com/Allan-Ngugi-Nganga/kahal/internal/guard"
 	"github.com/Allan-Ngugi-Nganga/kahal/internal/match"
+	"github.com/Allan-Ngugi-Nganga/kahal/internal/stats"
 	"github.com/Allan-Ngugi-Nganga/kahal/internal/telemetry"
 	"github.com/Allan-Ngugi-Nganga/kahal/internal/ws"
 	"github.com/Allan-Ngugi-Nganga/kahal/web"
 )
 
-var version = "0.4.8"
+var version = "0.4.9"
 
 const repoURL = "https://github.com/Allan-Ngugi-Nganga/kahal"
 
@@ -111,6 +112,29 @@ func main() {
 	wsSrv := ws.NewServer(mm, g, *workers)
 	wsSrv.SetAllowedOrigins(splitCSV(os.Getenv("KAHAL_ALLOWED_ORIGINS")))
 	wsSrv.SetConnectionLimits(envInt("KAHAL_MAX_CONN", 5000), envInt("KAHAL_MAX_CONN_PER_IP", 8))
+	statsStore := stats.New(os.Getenv("KAHAL_VALKEY_ADDR"))
+	statsDone := make(chan struct{})
+	if statsStore != nil {
+		mm.SetStats(statsStore)
+		go func() {
+			defer close(statsDone)
+			statsStore.Run(ctx)
+		}()
+		go func() {
+			ticker := time.NewTicker(time.Second)
+			defer ticker.Stop()
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case <-ticker.C:
+					statsStore.ObserveOnline(wsSrv.Connections())
+				}
+			}
+		}()
+	} else {
+		close(statsDone)
+	}
 	go wsSrv.Run(ctx)
 
 	tel := telemetry.New(telemetry.Sources{
@@ -222,6 +246,11 @@ func main() {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-cache, must-revalidate")
 		_, _ = w.Write(b)
+		if r.Method == http.MethodGet && statsStore != nil {
+			statsStore.LandingView()
+			_, cc := g.Identity(r.RemoteAddr, r.Header)
+			statsStore.CountrySeen(cc)
+		}
 	})
 
 	admin := http.NewServeMux()
@@ -249,6 +278,11 @@ func main() {
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write([]byte("ok\n"))
 	})
+	var reporter statsReporter
+	if statsStore != nil {
+		reporter = statsStore
+	}
+	admin.HandleFunc("/admin/stats", adminStatsHandler(os.Getenv("KAHAL_ADMIN_TOKEN"), reporter))
 
 	pubSrv := &http.Server{Addr: *addr, Handler: securityHeaders(public), ReadHeaderTimeout: 5 * time.Second}
 	adminSrv := &http.Server{Addr: *adminAddr, Handler: securityHeaders(admin), ReadHeaderTimeout: 5 * time.Second}
@@ -296,6 +330,10 @@ func main() {
 	defer cancel()
 	_ = pubSrv.Shutdown(shutdownCtx)
 	_ = adminSrv.Shutdown(shutdownCtx)
+	select {
+	case <-statsDone:
+	case <-time.After(3 * time.Second):
+	}
 }
 
 func asset(name, ctype string) http.HandlerFunc {

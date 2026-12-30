@@ -763,3 +763,101 @@ func TestVoicePairNoteLimit(t *testing.T) {
 		t.Fatalf("21st note = %v", err)
 	}
 }
+
+type testStats struct {
+	mu         sync.Mutex
+	queueJoins int
+	abandons   int
+	wait       time.Duration
+	pairs      int
+	messages   int
+	longChats  int
+	countries  map[string]int
+}
+
+func (s *testStats) QueueJoin() {
+	s.mu.Lock()
+	s.queueJoins++
+	s.mu.Unlock()
+}
+func (s *testStats) QueueAbandon(w time.Duration) {
+	s.mu.Lock()
+	s.abandons++
+	s.wait += w
+	s.mu.Unlock()
+}
+func (s *testStats) PairFormed() {
+	s.mu.Lock()
+	s.pairs++
+	s.mu.Unlock()
+}
+func (s *testStats) MessageRelayed() {
+	s.mu.Lock()
+	s.messages++
+	s.mu.Unlock()
+}
+func (s *testStats) ChatEnded(d time.Duration) {
+	if d >= time.Minute {
+		s.mu.Lock()
+		s.longChats++
+		s.mu.Unlock()
+	}
+}
+func (s *testStats) CountrySeen(code string) {
+	s.mu.Lock()
+	if s.countries == nil {
+		s.countries = map[string]int{}
+	}
+	s.countries[code]++
+	s.mu.Unlock()
+}
+
+func TestStatsHooks(t *testing.T) {
+	m := New()
+	st := &testStats{}
+	m.SetStats(st)
+	a, b := newFake(1, "KE", "sa"), newFake(2, "US", "sb")
+	m.Connect(a)
+	m.Connect(b)
+	if st.countries["KE"] != 1 || st.countries["US"] != 1 {
+		t.Fatalf("countries = %v", st.countries)
+	}
+	if err := m.Find(a.id); err != nil {
+		t.Fatal(err)
+	}
+	if st.queueJoins != 1 || st.abandons != 0 {
+		t.Fatalf("after a queue: joins=%d abandons=%d", st.queueJoins, st.abandons)
+	}
+	if err := m.Find(b.id); err != nil {
+		t.Fatal(err)
+	}
+	if st.pairs != 1 || st.queueJoins != 2 {
+		t.Fatalf("after match: pairs=%d joins=%d", st.pairs, st.queueJoins)
+	}
+	a.next(t, "matched")
+	b.next(t, "matched")
+	iv := base64.StdEncoding.EncodeToString([]byte("0123456789ab"))
+	ct := base64.StdEncoding.EncodeToString([]byte("cipher"))
+	if err := m.RelayMsg(a.id, iv, ct); err != nil {
+		t.Fatal(err)
+	}
+	if st.messages != 1 {
+		t.Fatalf("messages = %d", st.messages)
+	}
+	m.pairByPeer[a.id].Started = time.Now().Add(-2 * time.Minute)
+	m.Disconnect(a.id)
+	if st.longChats != 1 {
+		t.Fatalf("long chats = %d", st.longChats)
+	}
+	// A peer that leaves before a match is counted as a queue abandon.
+	c := newFake(3, "DE", "sc")
+	m.Connect(c)
+	if err := m.Find(c.id); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(5 * time.Millisecond)
+	m.Disconnect(c.id)
+	if st.abandons != 1 || st.wait <= 0 {
+		t.Fatalf("abandons=%d wait=%v", st.abandons, st.wait)
+	}
+}

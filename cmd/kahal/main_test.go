@@ -1,12 +1,16 @@
 package main
 
 import (
+	"context"
+	"encoding/json"
 	"html/template"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/Allan-Ngugi-Nganga/kahal/internal/stats"
 	"github.com/Allan-Ngugi-Nganga/kahal/web"
 )
 
@@ -125,5 +129,71 @@ func TestSponsorFromEnv(t *testing.T) {
 	got := sponsorFromEnv()
 	if got.Name != "Acme" || got.URL != "https://example.com" || got.LogoURL != "/static/sponsors/acme.png" {
 		t.Fatalf("sponsor = %+v", got)
+	}
+}
+
+type fakeStatsReporter struct {
+	report stats.Report
+	err    error
+}
+
+func (f fakeStatsReporter) Report(context.Context, time.Time) (stats.Report, error) {
+	return f.report, f.err
+}
+
+func TestAdminStatsHandlerAuthAndJSON(t *testing.T) {
+	rep := fakeStatsReporter{report: stats.Report{
+		GeneratedAt: "2026-12-30T12:00:00Z",
+		Today:       stats.DayStats{Date: "2026-12-30", LandingViews: 7, QueueJoins: 4, PairsFormed: 2, CountriesSeen: 3},
+		Yesterday:   stats.DayStats{Date: "2026-12-29", LandingViews: 1},
+		Last7Days:   []stats.DayStats{{Date: "2026-12-30", LandingViews: 7}},
+		HourlyEAT:   map[string]map[string]stats.HourBucket{"2026-12-30": {"20": {QueueJoins: 4, PairsFormed: 2}}},
+	}}
+	h := adminStatsHandler("s3cret", rep)
+	call := func(method, auth string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(method, "/admin/stats", nil)
+		if auth != "" {
+			req.Header.Set("Authorization", auth)
+		}
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		return rec
+	}
+	if rec := call(http.MethodGet, ""); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("no auth = %d", rec.Code)
+	}
+	if rec := call(http.MethodGet, "Bearer wrong"); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("wrong auth = %d", rec.Code)
+	}
+	if rec := call(http.MethodPost, "Bearer s3cret"); rec.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("post = %d", rec.Code)
+	}
+	rec := call(http.MethodGet, "Bearer s3cret")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("authorized = %d body=%s", rec.Code, rec.Body.String())
+	}
+	var got stats.Report
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.Today.LandingViews != 7 || got.Today.QueueJoins != 4 || got.Today.CountriesSeen != 3 ||
+		got.HourlyEAT["2026-12-30"]["20"].PairsFormed != 2 {
+		t.Fatalf("response = %+v", got)
+	}
+
+	disabled := adminStatsHandler("", rep)
+	req := httptest.NewRequest(http.MethodGet, "/admin/stats", nil)
+	rec = httptest.NewRecorder()
+	disabled.ServeHTTP(rec, req)
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("disabled = %d", rec.Code)
+	}
+	unavailable := adminStatsHandler("s3cret", nil)
+	req = httptest.NewRequest(http.MethodGet, "/admin/stats", nil)
+	req.Header.Set("Authorization", "Bearer s3cret")
+	rec = httptest.NewRecorder()
+	unavailable.ServeHTTP(rec, req)
+	if rec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("unavailable = %d", rec.Code)
 	}
 }

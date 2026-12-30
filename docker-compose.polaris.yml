@@ -26,6 +26,8 @@ services:
       KAHAL_TURNSTILE_SECRET: ${KAHAL_TURNSTILE_SECRET:-}
       KAHAL_TURNSTILE_SITE_KEY: ${KAHAL_TURNSTILE_SITE_KEY:-}
       KAHAL_TURNSTILE_BYPASS: ${KAHAL_TURNSTILE_BYPASS:-false}
+      KAHAL_VALKEY_ADDR: ${KAHAL_VALKEY_ADDR:-valkey:6379}
+      KAHAL_ADMIN_TOKEN: ${KAHAL_ADMIN_TOKEN:-}
     ports:
       # Loopback only: Caddy on the host terminates TLS and proxies /ws.
       - "127.0.0.1:8093:8080"
