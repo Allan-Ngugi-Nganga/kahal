@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>{{.Title}} · Kahal</title>
+<link rel="icon" href="/static/favicon.svg?v={{.Version}}" type="image/svg+xml">
+<link rel="icon" href="/static/favicon.ico?v={{.Version}}" sizes="48x48">
+<link rel="apple-touch-icon" href="/static/apple-touch-icon.png?v={{.Version}}">
+<link rel="manifest" href="/static/manifest.webmanifest?v={{.Version}}">
+<meta name="theme-color" content="#000000">
+<meta name="description" content="{{.Description}}">
+<link rel="canonical" href="https://kahal.space/blog/{{.Slug}}">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="Kahal">
+<meta property="og:title" content="{{.Title}} · Kahal">
+<meta property="og:description" content="{{.Description}}">
+<meta property="og:url" content="https://kahal.space/blog/{{.Slug}}">
+<meta property="og:image" content="https://kahal.space/static/og.jpg?v={{.Version}}">
+<meta property="article:published_time" content="{{.Date}}">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="{{.Title}} · Kahal">
+<meta name="twitter:description" content="{{.Description}}">
+<meta name="twitter:image" content="https://kahal.space/static/og.jpg?v={{.Version}}">
+<link rel="preload" href="/static/inter.woff2?v={{.Version}}" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/static/content.css?v={{.Version}}">
+</head>
+<body class="content-page">
+<header class="content-header">
+<a class="content-wordmark" href="/">kahal</a>
+<nav class="content-nav" aria-label="Kahal pages">
+<a href="/omegle-alternative">Omegle alternative</a>
+<a href="/anonymous-chat">Anonymous chat</a>
+<a href="/encrypted-chat">Encrypted chat</a>
+<a href="/blog">Blog</a>
+</nav>
+</header>
+<main class="content-main">
+<p class="content-kicker"><a href="/blog">Blog</a></p>
+<h1>{{.Title}}</h1>
+<p class="post-meta"><time datetime="{{.Date}}">{{.Date}}</time></p>
+<p class="content-lead">{{.Description}}</p>
+<article class="content-body">
+{{.Body}}
+</article>
+<p class="content-bottom-cta"><a class="cta-button" href="/">Start chatting</a></p>
+</main>
+<footer class="content-footer">
+<a href="/">Kahal home</a>
+<span aria-hidden="true"> · </span>
+<a href="/blog">All posts</a>
+<span aria-hidden="true"> · </span>
+<a href="/support">Support</a>
+</footer>
+</body>
+</html>

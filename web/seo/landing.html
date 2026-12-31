@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>{{.Title}}</title>
+<link rel="icon" href="/static/favicon.svg?v={{.Version}}" type="image/svg+xml">
+<link rel="icon" href="/static/favicon.ico?v={{.Version}}" sizes="48x48">
+<link rel="apple-touch-icon" href="/static/apple-touch-icon.png?v={{.Version}}">
+<link rel="manifest" href="/static/manifest.webmanifest?v={{.Version}}">
+<meta name="theme-color" content="#000000">
+<meta name="description" content="{{.Description}}">
+<link rel="canonical" href="https://kahal.space/{{.Slug}}">
+<link rel="alternate" hreflang="en" href="https://kahal.space/{{.Slug}}">
+<link rel="alternate" hreflang="x-default" href="https://kahal.space/{{.Slug}}">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Kahal">
+<meta property="og:title" content="{{.Title}}">
+<meta property="og:description" content="{{.Description}}">
+<meta property="og:url" content="https://kahal.space/{{.Slug}}">
+<meta property="og:image" content="https://kahal.space/static/og.jpg?v={{.Version}}">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="{{.Title}}">
+<meta name="twitter:description" content="{{.Description}}">
+<meta name="twitter:image" content="https://kahal.space/static/og.jpg?v={{.Version}}">
+<link rel="preload" href="/static/inter.woff2?v={{.Version}}" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/static/content.css?v={{.Version}}">
+</head>
+<body class="content-page">
+<header class="content-header">
+<a class="content-wordmark" href="/">kahal</a>
+<nav class="content-nav" aria-label="Kahal pages">
+<a href="/omegle-alternative">Omegle alternative</a>
+<a href="/anonymous-chat">Anonymous chat</a>
+<a href="/encrypted-chat">Encrypted chat</a>
+<a href="/blog">Blog</a>
+</nav>
+</header>
+<main class="content-main">
+<p class="content-kicker">Kahal · stranger chat</p>
+<h1>{{.H1}}</h1>
+<p class="content-lead">{{.Description}}</p>
+<p><a class="cta-button" href="/">Start chatting</a></p>
+<article class="content-body">
+{{.Body}}
+</article>
+<section class="related-pages" aria-labelledby="related-title">
+<h2 id="related-title">More about Kahal</h2>
+<ul>
+{{range .Related}}<li><a href="/{{.Slug}}">{{.Title}}</a></li>
+{{end}}<li><a href="/blog">Kahal blog</a></li>
+<li><a href="/">Start a chat on Kahal</a></li>
+</ul>
+</section>
+<p class="content-bottom-cta"><a class="cta-button" href="/">Start chatting</a></p>
+</main>
+<footer class="content-footer">
+<a href="/">Kahal home</a>
+<span aria-hidden="true"> · </span>
+<a href="/support">Support</a>
+<span aria-hidden="true"> · </span>
+<a href="/blog">Blog</a>
+</footer>
+</body>
+</html>
