@@ -197,3 +197,17 @@ func TestAdminStatsHandlerAuthAndJSON(t *testing.T) {
 		t.Fatalf("unavailable = %d", rec.Code)
 	}
 }
+
+func TestStaticAssetsUseLongCacheHeaders(t *testing.T) {
+	for _, name := range []string{"style.css", "app.js", "static/content.css", "static/i18n.js"} {
+		w := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodGet, "/static/", nil)
+		asset(name, "text/plain")(w, req)
+		if w.Code != http.StatusOK {
+			t.Fatalf("%s status = %d", name, w.Code)
+		}
+		if got := w.Header().Get("Cache-Control"); got != "public, max-age=31536000, immutable" {
+			t.Fatalf("%s Cache-Control = %q", name, got)
+		}
+	}
+}

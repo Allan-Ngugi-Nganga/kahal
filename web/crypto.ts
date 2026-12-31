@@ -89,13 +89,29 @@ export async function verificationSeal(pubA: string, pubB: string): Promise<stri
   return `${hex.slice(0, 4)}-${hex.slice(4, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}`;
 }
 
+export type ReplyRef = { id: string; text: string; self: boolean };
+export type ReactRef = { id: string; emoji: string };
+export type MsgMeta = { id?: string; reply?: ReplyRef; react?: ReactRef };
+export type Decrypted = {
+  counter: number;
+  text: string;
+  id?: string;
+  reply?: ReplyRef;
+  react?: ReactRef;
+};
+
 export async function encryptMessage(
   key: CryptoKey,
   plaintext: string,
   counter: number,
+  meta: MsgMeta = {},
 ): Promise<{ iv: string; data: string }> {
   const iv = crypto.getRandomValues(new Uint8Array(12));
-  const payload = enc.encode(JSON.stringify({ n: counter, t: plaintext }));
+  const body: Record<string, unknown> = { n: counter, t: plaintext };
+  if (meta.id) body.id = meta.id;
+  if (meta.reply) body.r = { id: meta.reply.id, t: meta.reply.text, s: meta.reply.self };
+  if (meta.react) body.x = { id: meta.react.id, e: meta.react.emoji };
+  const payload = enc.encode(JSON.stringify(body));
   const ct = await crypto.subtle.encrypt(
     { name: "AES-GCM", iv },
     key,
@@ -136,7 +152,7 @@ export async function decryptMessage(
   key: CryptoKey,
   ivB64: string,
   dataB64: string,
-): Promise<{ counter: number; text: string }> {
+): Promise<Decrypted> {
   const plain = await crypto.subtle.decrypt(
     { name: "AES-GCM", iv: fromB64(ivB64) },
     key,
@@ -146,5 +162,23 @@ export async function decryptMessage(
   if (!parsed || typeof parsed.n !== "number" || !Number.isInteger(parsed.n) || parsed.n < 1 || typeof parsed.t !== "string") {
     throw new Error("invalid payload");
   }
-  return { counter: parsed.n, text: parsed.t };
+  const out: Decrypted = { counter: parsed.n, text: parsed.t };
+  if (parsed.t === "" && !parsed.x) throw new Error("invalid payload");
+  if (parsed.id !== undefined) {
+    if (typeof parsed.id !== "string" || !parsed.id) throw new Error("invalid payload");
+    out.id = parsed.id;
+  }
+  if (parsed.r !== undefined) {
+    if (!parsed.r || typeof parsed.r.id !== "string" || typeof parsed.r.t !== "string" || typeof parsed.r.s !== "boolean") {
+      throw new Error("invalid payload");
+    }
+    out.reply = { id: parsed.r.id, text: parsed.r.t.slice(0, 140), self: parsed.r.s };
+  }
+  if (parsed.x !== undefined) {
+    if (!parsed.x || typeof parsed.x.id !== "string" || typeof parsed.x.e !== "string") {
+      throw new Error("invalid payload");
+    }
+    out.react = { id: parsed.x.id, emoji: parsed.x.e.slice(0, 16) };
+  }
+  return out;
 }

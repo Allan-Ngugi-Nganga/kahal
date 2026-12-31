@@ -8,7 +8,6 @@ import {
   type KeyPair,
 } from "../crypto";
 import type { VoiceApi, VoiceClip } from "./voice";
-import { initWorldMap, setWorldMapActive } from "./worldmap";
 
 type TopCountry = { code: string; good_pct: number; chats: number };
 type Telemetry = {
@@ -20,7 +19,15 @@ type Telemetry = {
   p99_ms: number;
 };
 type Config = { repo?: string; turnstile_site_key?: string };
-type ChatMsg = { me: boolean; text?: string; ts: number; voice?: VoiceClip };
+type ChatMsg = {
+  me: boolean;
+  id?: string;
+  text?: string;
+  ts: number;
+  voice?: VoiceClip;
+  reply?: { text: string; self: boolean };
+  reaction?: string;
+};
 type PassportData = { countries: Record<string, number>; farthest: number; longestSec: number; total: number };
 type Notice = { kind: "searching" | "partner_left" | "status"; text?: string; messages?: number } | null;
 type Lang = "en" | "es" | "pt" | "fr" | "de" | "ja" | "ar" | "zh";
@@ -37,6 +44,8 @@ function tReplace(key: string, values: Record<string, string | number>): string 
   return s;
 }
 function detectLang(): Lang {
+  const pathLang = location.pathname.slice(1, 3);
+  if (LANG_CODES.includes(pathLang as Lang)) return pathLang as Lang;
   try {
     const saved = localStorage.getItem("kahal.lang");
     if (saved && LANG_CODES.includes(saved as Lang)) return saved as Lang;
@@ -61,7 +70,7 @@ if (isIOS) document.documentElement.classList.add("ios");
 const landing = $<HTMLElement>("landing");
 const chatView = $<HTMLElement>("chat-view");
 const messagesEl = $<HTMLElement>("messages");
-const input = $<HTMLInputElement>("message-input");
+const input = $<HTMLTextAreaElement>("message-input");
 const sendBtn = $<HTMLButtonElement>("send-btn");
 const skipBtn = $<HTMLButtonElement>("skip-btn");
 const nextBtn = $<HTMLButtonElement>("next-btn");
@@ -72,11 +81,14 @@ const landingPassport = $<HTMLButtonElement>("landing-passport");
 const peerFlag = $<HTMLElement>("peer-flag");
 const peerName = $<HTMLElement>("peer-name");
 const peerDistance = $<HTMLElement>("peer-distance");
-const chatHeadline = $<HTMLElement>("chat-headline");
 const toastEl = $<HTMLElement>("toast");
 const livePill = $<HTMLElement>("live-pill");
 const earlyNote = $<HTMLElement>("early-note");
 const vibesOpen = $<HTMLButtonElement>("vibes-open");
+const replyBar = $<HTMLElement>("reply-bar");
+const replyName = $<HTMLElement>("reply-name");
+const replyPreview = $<HTMLElement>("reply-preview");
+const replyCancel = $<HTMLButtonElement>("reply-cancel");
 const STORE_KEY = "kahal.passport.v1";
 
 let cfg: Config = {};
@@ -103,6 +115,7 @@ let reportedThisPair = false;
 let voice: VoiceApi | null = null;
 
 let messages: ChatMsg[] = [];
+let replyTo: { id: string; text: string; self: boolean } | null = null;
 
 let notice: Notice = null;
 let partnerTyping = false;
@@ -159,11 +172,6 @@ function countryName(code: string): string {
   if (code.toUpperCase() === "XX") return t("chat.earth");
   try { return regionNames?.of(code.toUpperCase()) || code; } catch { return code; }
 }
-function placeLabel(code: string): string {
-  const c = (code || "XX").toUpperCase();
-  if (!/^[A-Z]{2}$/.test(c) || c === "XX") return t("chat.earth");
-  return `${flagEmoji(c)} ${countryName(c)}`;
-}
 function pickIcebreaker(pair: string): string {
   let h = 0;
   for (let i = 0; i < pair.length; i++) h = (h * 31 + pair.charCodeAt(i)) >>> 0;
@@ -215,15 +223,36 @@ function showToast(text: string, ms = 2200): void {
 }
 function landingNote(text: string): void { $<HTMLElement>("landing-note").textContent = text; }
 
+const newId = (): string => Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
+function renderReplyBar(): void {
+  if (!replyTo) {
+    replyBar.hidden = true;
+    return;
+  }
+  replyName.textContent = replyTo.self ? t("chat.you") : (peerName.textContent || t("chat.stranger"));
+  replyPreview.textContent = replyTo.text;
+  replyBar.hidden = false;
+}
+function clearReply(): void {
+  replyTo = null;
+  renderReplyBar();
+}
+function autoGrow(): void {
+  input.style.height = "auto";
+  input.style.height = Math.min(input.scrollHeight, 120) + "px";
+}
+function msgById(id: string): ChatMsg | undefined {
+  return messages.find((m) => m.id === id);
+}
+
 function updateHeader(): void {
   peerFlag.textContent = revealed ? flagEmoji(peerCountry) : "··";
   peerName.textContent = revealed ? countryName(peerCountry) : t("chat.stranger");
-  chatHeadline.textContent = revealed
-    ? tReplace("chat.header_after", { country: placeLabel(peerCountry) })
-    : t("chat.header_before");
   if (paired) {
     if (revealed && peerCountry !== "XX") {
-      peerDistance.textContent = tReplace("chat.km_away", { km: Math.round(distanceKm) });
+      peerDistance.textContent = distanceKm < 1
+        ? t("chat.same_country")
+        : tReplace("chat.km_away", { km: Math.round(distanceKm) });
     } else {
       peerDistance.textContent = t("chat.connected");
     }
@@ -352,13 +381,30 @@ function renderMessages(): void {
     const samePrev = prev !== null && prev.me === m.me;
     const row = document.createElement("div");
     row.className = `msg-row ${m.me ? "out" : "in"}${samePrev ? " same" : ""}`;
+    if (m.id) row.dataset.msgId = m.id;
     if (m.voice) {
       row.appendChild(voice!.makeBubble(m.voice));
     } else {
       const bubble = document.createElement("div");
       bubble.className = "bubble";
-      bubble.textContent = m.text || "";
+      if (m.reply) {
+        const q = document.createElement("div");
+        q.className = "quote";
+        const qn = document.createElement("b");
+        qn.textContent = (m.reply.self === m.me) ? t("chat.you") : (peerName.textContent || t("chat.stranger"));
+        const qt = document.createElement("span");
+        qt.textContent = m.reply.text;
+        q.append(qn, qt);
+        bubble.appendChild(q);
+      }
+      bubble.appendChild(document.createTextNode(m.text || ""));
       row.appendChild(bubble);
+    }
+    if (m.reaction) {
+      const badge = document.createElement("span");
+      badge.className = "react-badge";
+      badge.textContent = m.reaction;
+      row.appendChild(badge);
     }
     if (!next || next.me !== m.me) {
       const ts = document.createElement("div");
@@ -496,10 +542,13 @@ function startSearchState(): void {
   distanceKm = 0;
   pairId = "";
   messages = [];
+  clearReply();
   partnerTyping = false;
   ratedThisPair = false;
   notice = { kind: "searching" };
   setComposerEnabled(false);
+  input.value = "";
+  autoGrow();
   updateHeader();
   renderMessages();
 }
@@ -531,6 +580,7 @@ function showPartnerLeft(messagesCount = 0): void {
   distanceKm = 0;
   clearCrypto();
   setComposerEnabled(false);
+  clearReply();
   ratedThisPair = false;
   voice?.reset();
   reportBtn.disabled = reportedThisPair;
@@ -546,6 +596,7 @@ async function startMatch(msg: any): Promise<void> {
   reportedThisPair = false;
   reportBtn.disabled = false;
   messages = [];
+  clearReply();
   partnerTyping = false;
   ratedThisPair = false;
   notice = null;
@@ -623,7 +674,22 @@ async function onMsgFrame(msg: any): Promise<void> {
     if (decoded.counter <= recvCounter) return;
     recvCounter = decoded.counter;
     partnerTyping = false;
-    messages.push({ me: false, text: decoded.text, ts: Date.now() });
+    if (decoded.react) {
+      const target = msgById(decoded.react.id);
+      if (target) {
+        target.reaction = decoded.react.emoji || undefined;
+        renderMessages();
+      }
+      return;
+    }
+    if (!decoded.text) return;
+    messages.push({
+      me: false,
+      id: decoded.id || newId(),
+      text: decoded.text,
+      ts: Date.now(),
+      reply: decoded.reply ? { text: decoded.reply.text, self: decoded.reply.self } : undefined,
+    });
     receivedAny = true;
     updateSkipCooldown();
     voice?.onTextReceived();
@@ -738,7 +804,6 @@ function paintTelemetry(tData: Telemetry): void {
   renderLive();
   const n = Number(tData.online_count);
   const c = Number(tData.countries_count);
-  setWorldMapActive(Array.isArray(tData.active_countries) ? tData.active_countries : []);
   paintVibes(Array.isArray(tData.top_countries) ? tData.top_countries : []);
   $<HTMLElement>("about-online").textContent = String(n);
   $<HTMLElement>("about-pairs").textContent = String(Number(tData.active_pairs) || 0);
@@ -808,15 +873,26 @@ async function sendMessage(): Promise<void> {
     showToast(t("toast.message_too_long"), 2500);
     return;
   }
+  const reply = replyTo;
+  const id = newId();
   input.value = "";
+  autoGrow();
   stopTyping();
   voice?.syncComposer();
   try {
     sendCounter += 1;
-    const frame = await encryptMessage(key, text, sendCounter);
+    const frame = await encryptMessage(key, text, sendCounter, { id, reply: reply || undefined });
     if (key !== sessionKey || !paired) return;
     if (!wsSend({ type: "msg", iv: frame.iv, data: frame.data })) return;
-    messages.push({ me: true, text, ts: Date.now() });
+    messages.push({
+      me: true,
+      id,
+      text,
+      ts: Date.now(),
+      reply: reply ? { text: reply.text, self: reply.self } : undefined,
+    });
+    replyTo = null;
+    renderReplyBar();
     voice?.onTextSent();
     if (messages.length > 250) messages = messages.slice(-250);
     renderMessages();
@@ -824,6 +900,30 @@ async function sendMessage(): Promise<void> {
   } catch {
     showToast(t("toast.encrypt_failed"));
   }
+}
+
+async function sendReaction(target: ChatMsg, emoji: string): Promise<void> {
+  const key = sessionKey;
+  if (!target.id || !paired || !key || !wsOpen) return;
+  const next = target.reaction === emoji ? "" : emoji;
+  try {
+    sendCounter += 1;
+    const frame = await encryptMessage(key, "", sendCounter, { react: { id: target.id, emoji: next } });
+    if (key !== sessionKey || !paired) return;
+    if (!wsSend({ type: "msg", iv: frame.iv, data: frame.data })) return;
+    target.reaction = next || undefined;
+    renderMessages();
+  } catch {
+    showToast(t("toast.encrypt_failed"));
+  }
+}
+
+function setReply(m: ChatMsg): void {
+  if (!m.id || !m.text) return;
+  replyTo = { id: m.id, text: m.text.slice(0, 140), self: m.me };
+  renderReplyBar();
+  renderMessages();
+  input.focus();
 }
 
 function stopTyping(): void {
@@ -890,67 +990,22 @@ function openVibes(): void {
   $<HTMLDialogElement>("vibes-modal").showModal();
 }
 
-function roundedRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number): void {
-  ctx.beginPath();
-  ctx.moveTo(x + r, y);
-  ctx.arcTo(x + w, y, x + w, y + h, r);
-  ctx.arcTo(x + w, y + h, x, y + h, r);
-  ctx.arcTo(x, y + h, x, y, r);
-  ctx.arcTo(x, y, x + w, y, r);
-  ctx.closePath();
+function loadSharePassport(): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const existing = (window as any).KahalSharePassport;
+    if (existing) { resolve(); return; }
+    const s = document.createElement("script");
+    s.src = "/static/sharepassport.js?v=0.4.12";
+    s.onload = () => resolve();
+    s.onerror = () => reject(new Error("share script"));
+    document.head.appendChild(s);
+  });
 }
 
 async function sharePassport(): Promise<void> {
   try {
-    const dark = window.matchMedia("(prefers-color-scheme: dark)").matches;
-    const canvas = document.createElement("canvas");
-    canvas.width = 1200;
-    canvas.height = 630;
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return;
-    const bg = dark ? "#000000" : "#FFFFFF";
-    const card = dark ? "#0F0F11" : "#F5F5F7";
-    const fg = dark ? "#FFFFFF" : "#111111";
-    const muted = dark ? "#8E8E93" : "#6E6E73";
-    const blue = dark ? "#0A84FF" : "#007AFF";
-    const border = dark ? "#222225" : "#E5E5EA";
-    ctx.fillStyle = bg; ctx.fillRect(0, 0, 1200, 630);
-    ctx.fillStyle = card; roundedRect(ctx, 60, 60, 1080, 510, 36); ctx.fill();
-    ctx.strokeStyle = border; ctx.lineWidth = 2; ctx.stroke();
-    ctx.fillStyle = fg;
-    ctx.font = "800 74px Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif";
-    ctx.fillText("kahal.", 110, 170);
-    ctx.font = "700 42px Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif";
-    ctx.fillText(t("passport.my_passport"), 110, 245);
-    ctx.font = "600 30px Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif";
-    const stats: [string, string][] = [
-      [t("passport.strangers_met"), String(passport.total)],
-      [t("passport.countries"), String(Object.keys(passport.countries).length)],
-      [t("passport.farthest_km"), String(Math.round(passport.farthest))],
-      [t("passport.longest_chat"), fmtDuration(passport.longestSec)],
-    ];
-    stats.forEach(([label, value], i) => {
-      const x = 110 + i * 250;
-      ctx.fillStyle = fg; ctx.font = "800 58px Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif";
-      ctx.fillText(value, x, 355);
-      ctx.fillStyle = muted; ctx.font = "600 22px Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif";
-      ctx.fillText(label, x, 392);
-    });
-    ctx.fillStyle = blue; ctx.font = "700 28px Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif";
-    ctx.fillText("kahal.space", 110, 500);
-    ctx.fillStyle = muted; ctx.font = "600 24px Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif";
-    ctx.fillText(t("passport.card_tagline"), 315, 500);
-    const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/png"));
-    if (!blob) return;
-    const file = new File([blob], "kahal-passport.png", { type: "image/png" });
-    const nav = navigator as any;
-    if (typeof nav.share === "function" && typeof nav.canShare === "function" && nav.canShare({ files: [file] })) {
-      try { await nav.share({ files: [file], title: t("passport.share_title"), text: t("passport.share_text") }); return; } catch { /* user cancelled or unsupported */ }
-    }
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url; a.download = "kahal-passport.png"; a.click();
-    window.setTimeout(() => URL.revokeObjectURL(url), 5000);
+    await loadSharePassport();
+    await (window as any).KahalSharePassport(passport, t, showToast);
   } catch {
     showToast(t("toast.share_card_failed"));
   }
@@ -1100,7 +1155,13 @@ function initIOSViewport(): void {
   syncChatViewport(false);
 }
 
+
 function init(): void {
+  (window as any).KahalChatUI = {
+    get: (id: string) => { const m = msgById(id); return m ? { id: m.id, text: m.text, me: m.me } : null; },
+    reply: (id: string) => { const m = msgById(id); if (m) setReply(m); },
+    react: (id: string, emoji: string) => { const m = msgById(id); if (m) void sendReaction(m, emoji); },
+  };
   lang = detectLang();
   try { history.scrollRestoration = "manual"; } catch { /* ignore */ }
   resetLandingScroll();
@@ -1113,13 +1174,14 @@ function init(): void {
     render: renderMessages,
     getMessages: () => messages,
     addMessage: (m) => {
-      messages.push(m);
+      messages.push({ ...m, id: newId() });
       if (messages.length > 250) messages = messages.slice(-250);
     },
     state: () => ({ paired, sessionKey, pairId, ended }),
   }) || null;
   applyI18n();
-  initWorldMap($<SVGSVGElement>("worldmap"));
+  autoGrow();
+  (window as any).KahalWorldMap?.initWorldMap($<SVGSVGElement>("worldmap"));
   initDialogs();
   initLanguageMenu();
   initIOSViewport();
@@ -1162,8 +1224,14 @@ function init(): void {
     if (ev.key === "Enter" && !ev.shiftKey) { ev.preventDefault(); void sendMessage(); }
   });
   input.addEventListener("input", () => {
+    autoGrow();
     voice?.syncComposer();
     noteTyping();
+  });
+  replyCancel.addEventListener("click", () => {
+    replyTo = null;
+    renderReplyBar();
+    input.focus();
   });
   skipBtn.addEventListener("click", askSkip);
   nextBtn.addEventListener("click", askNext);

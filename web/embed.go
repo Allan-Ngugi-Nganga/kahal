@@ -3,5 +3,5 @@ package web
 
 import "embed"
 
-//go:embed index.html support.html style.css app.js postmortem.html static
+//go:embed index.html support.html style.css app.js postmortem.html static seo blog
 var FS embed.FS

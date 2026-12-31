@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Blog · Kahal</title>
+<link rel="icon" href="/static/favicon.svg?v={{.Version}}" type="image/svg+xml">
+<link rel="icon" href="/static/favicon.ico?v={{.Version}}" sizes="48x48">
+<link rel="apple-touch-icon" href="/static/apple-touch-icon.png?v={{.Version}}">
+<link rel="manifest" href="/static/manifest.webmanifest?v={{.Version}}">
+<meta name="theme-color" content="#000000">
+<meta name="description" content="Notes from building Kahal, a small encrypted stranger chat running on a mini PC in Nairobi.">
+<link rel="canonical" href="https://kahal.space/blog">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Kahal">
+<meta property="og:title" content="Blog · Kahal">
+<meta property="og:description" content="Notes from building Kahal, a small encrypted stranger chat running on a mini PC in Nairobi.">
+<meta property="og:url" content="https://kahal.space/blog">
+<meta property="og:image" content="https://kahal.space/static/og.jpg?v={{.Version}}">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Blog · Kahal">
+<meta name="twitter:description" content="Notes from building Kahal, a small encrypted stranger chat running on a mini PC in Nairobi.">
+<meta name="twitter:image" content="https://kahal.space/static/og.jpg?v={{.Version}}">
+<link rel="preload" href="/static/inter.woff2?v={{.Version}}" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/static/content.css?v={{.Version}}">
+</head>
+<body class="content-page">
+<header class="content-header">
+<a class="content-wordmark" href="/">kahal</a>
+<nav class="content-nav" aria-label="Kahal pages">
+<a href="/omegle-alternative">Omegle alternative</a>
+<a href="/anonymous-chat">Anonymous chat</a>
+<a href="/encrypted-chat">Encrypted chat</a>
+<a href="/blog">Blog</a>
+</nav>
+</header>
+<main class="content-main">
+<p class="content-kicker">Kahal</p>
+<h1>Kahal blog</h1>
+<p class="content-lead">Notes from building Kahal, a small encrypted stranger chat running on a mini PC in Nairobi.</p>
+{{if .Posts}}
+<ul class="post-list">
+{{range .Posts}}<li class="post-item"><h2><a href="/blog/{{.Slug}}">{{.Title}}</a></h2><time datetime="{{.Date}}">{{.Date}}</time><p>{{.Description}}</p></li>
+{{end}}</ul>
+{{else}}
+<p class="empty-state">No posts yet. New notes will appear here as they are written.</p>
+{{end}}
+<p><a class="cta-button" href="/">Start chatting</a></p>
+</main>
+<footer class="content-footer">
+<a href="/">Kahal home</a>
+<span aria-hidden="true"> · </span>
+<a href="/support">Support</a>
+</footer>
+</body>
+</html>

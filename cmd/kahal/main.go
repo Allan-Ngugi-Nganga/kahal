@@ -28,13 +28,14 @@ import (
 
 	"github.com/Allan-Ngugi-Nganga/kahal/internal/guard"
 	"github.com/Allan-Ngugi-Nganga/kahal/internal/match"
+	"github.com/Allan-Ngugi-Nganga/kahal/internal/seo"
 	"github.com/Allan-Ngugi-Nganga/kahal/internal/stats"
 	"github.com/Allan-Ngugi-Nganga/kahal/internal/telemetry"
 	"github.com/Allan-Ngugi-Nganga/kahal/internal/ws"
 	"github.com/Allan-Ngugi-Nganga/kahal/web"
 )
 
-var version = "0.4.10"
+var version = "0.4.12"
 
 const repoURL = "https://github.com/Allan-Ngugi-Nganga/kahal"
 
@@ -185,7 +186,20 @@ func main() {
 	var finalConnections atomic.Int64
 	var finalPairs atomic.Int64
 
+	seoRenderer, err := seo.New(version)
+	if err != nil {
+		log.Fatalf("kahal: seo: %v", err)
+	}
+	onLanding := func(r *http.Request) {
+		if statsStore != nil {
+			statsStore.LandingView()
+			_, cc := g.Identity(r.RemoteAddr, r.Header)
+			statsStore.CountrySeen(cc)
+		}
+	}
+
 	public := http.NewServeMux()
+	seoRenderer.RegisterRoutes(public, onLanding)
 	public.HandleFunc("/ws", func(w http.ResponseWriter, r *http.Request) {
 		if ended.Load() {
 			http.Error(w, "this test has ended", http.StatusServiceUnavailable)
@@ -224,8 +238,12 @@ func main() {
 	public.HandleFunc("/static/postmortem.css", asset("static/postmortem.css", "text/css; charset=utf-8"))
 	public.HandleFunc("/static/og.jpg", asset("static/og.jpg", "image/jpeg"))
 	public.HandleFunc("/static/mapmask.js", asset("static/mapmask.js", "application/javascript; charset=utf-8"))
+	public.HandleFunc("/static/worldmap.js", asset("static/worldmap.js", "application/javascript; charset=utf-8"))
+	public.HandleFunc("/static/chatui.js", asset("static/chatui.js", "application/javascript; charset=utf-8"))
+	public.HandleFunc("/static/sharepassport.js", asset("static/sharepassport.js", "application/javascript; charset=utf-8"))
 	public.HandleFunc("/static/support.css", asset("static/support.css", "text/css; charset=utf-8"))
 	public.HandleFunc("/static/support.js", asset("static/support.js", "application/javascript; charset=utf-8"))
+	public.HandleFunc("/static/content.css", asset("static/content.css", "text/css; charset=utf-8"))
 	public.HandleFunc("/static/sponsors/", sponsorAsset)
 	public.HandleFunc("/support", serveSupport(supportTmpl, supportPage))
 	public.HandleFunc("/static/favicon.ico", asset("static/favicon.ico", "image/x-icon"))
@@ -255,19 +273,7 @@ func main() {
 			http.NotFound(w, r)
 			return
 		}
-		b, err := web.FS.ReadFile("index.html")
-		if err != nil {
-			http.Error(w, "not available", http.StatusInternalServerError)
-			return
-		}
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		w.Header().Set("Cache-Control", "no-cache, must-revalidate")
-		_, _ = w.Write(b)
-		if r.Method == http.MethodGet && statsStore != nil {
-			statsStore.LandingView()
-			_, cc := g.Identity(r.RemoteAddr, r.Header)
-			statsStore.CountrySeen(cc)
-		}
+		seoRenderer.HomeHandler("en", onLanding)(w, r)
 	})
 
 	admin := http.NewServeMux()
@@ -361,7 +367,7 @@ func asset(name, ctype string) http.HandlerFunc {
 			return
 		}
 		w.Header().Set("Content-Type", ctype)
-		w.Header().Set("Cache-Control", "no-cache, must-revalidate")
+		w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
 		_, _ = w.Write(b)
 	}
 }
@@ -422,7 +428,7 @@ func sponsorAsset(w http.ResponseWriter, r *http.Request) {
 		ctype = "application/octet-stream"
 	}
 	w.Header().Set("Content-Type", ctype)
-	w.Header().Set("Cache-Control", "no-cache, must-revalidate")
+	w.Header().Set("Cache-Control", "public, max-age=86400")
 	_, _ = w.Write(b)
 }
 
@@ -468,7 +474,7 @@ func envInt(name string, fallback int) int {
 func securityHeaders(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
-		h.Set("Content-Security-Policy", "default-src 'none'; script-src 'self' https://challenges.cloudflare.com; frame-src https://challenges.cloudflare.com; connect-src 'self' https://challenges.cloudflare.com; style-src 'self'; img-src 'self' data: blob:; font-src 'self'; media-src 'self' blob:; manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+		h.Set("Content-Security-Policy", seo.BaseCSP)
 		h.Set("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("Referrer-Policy", "no-referrer")
