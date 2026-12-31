@@ -1,0 +1,10 @@
+.react-badge{font-size:12px;line-height:1.2;background:var(--bg);border:1px solid var(--border);border-radius:999px;padding:1px 6px;margin-top:-6px;z-index:1}
+.react-picker{display:flex;gap:2px;background:var(--frame);border:1px solid var(--border);border-radius:999px;padding:3px 6px;margin-top:5px;z-index:2}
+.react-picker button{border:0;background:transparent;font-size:18px;line-height:1;padding:3px;min-width:30px}
+.emoji-btn{background:var(--frame);color:var(--text);font-size:18px;line-height:1}
+.emoji-panel{max-width:720px;margin:0 auto 6px;background:var(--frame);border:1px solid var(--border);border-radius:12px;padding:6px;box-shadow:0 8px 24px rgba(0,0,0,.16)}
+.emoji-tabs{display:flex;gap:2px;overflow-x:auto;margin-bottom:4px}
+.emoji-tabs button,.emoji-grid button{border:0;background:transparent;font-size:20px;line-height:1;padding:4px;min-width:34px;min-height:34px;border-radius:7px}
+.emoji-tabs button.on{background:rgba(128,128,128,.18)}
+.emoji-grid{display:grid;grid-template-columns:repeat(8,1fr);gap:2px;max-height:170px;overflow-y:auto}
+@media(max-width:390px){.emoji-grid{grid-template-columns:repeat(7,1fr)}}
