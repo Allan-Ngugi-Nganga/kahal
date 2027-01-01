@@ -30,7 +30,7 @@ function ensureStyles(): void {
   const l = document.createElement("link");
   l.id = "chatui-css";
   l.rel = "stylesheet";
-  l.href = "/static/chatui.css?v=0.4.28";
+  l.href = "/static/chatui.css?v=0.4.29";
   document.head.appendChild(l);
 }
 function closePicker(): void {
@@ -248,9 +248,6 @@ function initAgeGate(): void {
   box.setAttribute("aria-modal", "true");
   const card = document.createElement("div");
   card.className = "age-box";
-  const badge = document.createElement("div");
-  badge.className = "age-badge";
-  badge.textContent = "18+";
   const title = document.createElement("h2");
   title.className = "age-title";
   title.textContent = tr("age.title", "Are you 18 or older?");
@@ -298,7 +295,7 @@ function initAgeGate(): void {
     if (target) target.click();
   });
   actions.append(yes, no);
-  card.append(badge, title, copy, actions);
+  card.append(title, copy, actions);
   box.appendChild(card);
   document.body.appendChild(box);
   document.addEventListener("click", handler, true);
