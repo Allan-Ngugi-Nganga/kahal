@@ -274,6 +274,7 @@ function updateHeader(): void {
     peerDistance.textContent = t("chat.disconnected");
   }
   sealBtn.textContent = t("chat.encrypted");
+  sealBtn.hidden = !paired;
   updatePassportUI();
   voice?.updateChip();
   updateSkipCooldown();
@@ -445,7 +446,15 @@ function renderMessages(): void {
     row.appendChild(bubble);
     inner.appendChild(row);
   }
-  if (notice) {
+  if (notice?.kind === "searching") {
+    if (!voiceMode && !videoMode) {
+      const card = document.createElement("div");
+      card.className = "search-card";
+      card.innerHTML = '<div class="search-dots"><i></i><i></i><i></i></div><div class="search-label"></div>';
+      (card.lastElementChild as HTMLElement).textContent = t("chat.searching_long");
+      inner.appendChild(card);
+    }
+  } else if (notice) {
     const row = document.createElement("div");
     row.className = "notice-row";
     if (notice.kind === "partner_left") {
@@ -506,7 +515,7 @@ function renderMessages(): void {
         row.append(label, sep1, find, sep2, makeReportButton());
       }
     } else {
-      row.textContent = notice.text || (notice.kind === "searching" ? t("chat.searching_long") : "");
+      row.textContent = notice.text || "";
     }
     inner.appendChild(row);
   }
@@ -584,7 +593,6 @@ function startFind(asVideo = false, asVoice = false): void {
     wsSend(findFrame());
   } else {
     pendingFind = true;
-    showToast(t("chat.connecting"));
   }
 }
 
@@ -1064,7 +1072,7 @@ function loadSharePassport(): Promise<void> {
     const existing = (window as any).KahalSharePassport;
     if (existing) { resolve(); return; }
     const s = document.createElement("script");
-    s.src = "/static/sharepassport.js?v=0.4.40";
+    s.src = "/static/sharepassport.js?v=0.4.41";
     s.onload = () => resolve();
     s.onerror = () => reject(new Error("share script"));
     document.head.appendChild(s);

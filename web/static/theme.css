@@ -48,3 +48,5 @@ html[data-theme="daylight"] .landing-footer .footer-live:hover,html[data-theme="
 html[data-theme="daylight"] .landing{background:radial-gradient(ellipse 85% 42% at 50% 0%,#eef5ff 0%,transparent 70%),linear-gradient(180deg,#ffffff 0%,#f8fafc 100%)}
 html[data-theme="sand"] .landing{background:radial-gradient(ellipse 85% 42% at 50% 0%,#f5e9da 0%,transparent 70%),linear-gradient(180deg,#fbf7f0 0%,#f7efe2 100%)}
 
+
+.landing-footer{position:absolute;left:0;right:0;bottom:24px;z-index:3;display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:0 4px;padding:0 16px;font-size:12px;color:#ffffffb3;text-shadow:0 1px 8px rgba(0,0,0,.9)}.footer-live{border:0;background:transparent;color:inherit;font-size:12px;padding:0}.footer-github,.footer-support{color:inherit;text-decoration:none}.footer-live:hover,.footer-github:hover,.footer-support:hover{color:#ffffffe6;text-decoration:underline}
