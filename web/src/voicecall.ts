@@ -66,7 +66,7 @@ function ensureStyles(): void {
   const l = document.createElement("link");
   l.id = "voicecall-css";
   l.rel = "stylesheet";
-  l.href = "/static/voicecall.css?v=0.4.25";
+  l.href = "/static/voicecall.css?v=0.4.26";
   document.head.appendChild(l);
 }
 function b64(bytes: Uint8Array): string {

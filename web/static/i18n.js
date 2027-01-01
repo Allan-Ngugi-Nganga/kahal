@@ -2,6 +2,8 @@
 window.KAHAL_I18N = {
   en: {
     "age.title": "Are you 18 or older?", "age.copy": "This is an adults-only space. You must be 18 or older to chat.", "age.yes": "Yes, I'm 18+", "age.no": "No, I'm under 18",
+    "chat.sticker": "Sticker",
+    "sticker.title": "Stickers",
     "mode.label": "Chat mode",
     "mode.text": "Text", "mode.voice": "Voice", "mode.video": "Video",
     "mode.start_text": "Start text chat", "mode.start_voice": "Start voice call", "mode.start_video": "Start video chat",

@@ -91,13 +91,14 @@ export async function verificationSeal(pubA: string, pubB: string): Promise<stri
 
 export type ReplyRef = { id: string; text: string; self: boolean };
 export type ReactRef = { id: string; emoji: string };
-export type MsgMeta = { id?: string; reply?: ReplyRef; react?: ReactRef };
+export type MsgMeta = { id?: string; reply?: ReplyRef; react?: ReactRef; sticker?: string };
 export type Decrypted = {
   counter: number;
   text: string;
   id?: string;
   reply?: ReplyRef;
   react?: ReactRef;
+  sticker?: string;
 };
 
 export async function encryptMessage(
@@ -111,6 +112,7 @@ export async function encryptMessage(
   if (meta.id) body.id = meta.id;
   if (meta.reply) body.r = { id: meta.reply.id, t: meta.reply.text, s: meta.reply.self };
   if (meta.react) body.x = { id: meta.react.id, e: meta.react.emoji };
+  if (meta.sticker) body.k = meta.sticker;
   const payload = enc.encode(JSON.stringify(body));
   const ct = await crypto.subtle.encrypt(
     { name: "AES-GCM", iv },
@@ -163,7 +165,11 @@ export async function decryptMessage(
     throw new Error("invalid payload");
   }
   const out: Decrypted = { counter: parsed.n, text: parsed.t };
-  if (parsed.t === "" && !parsed.x) throw new Error("invalid payload");
+  if (parsed.t === "" && !parsed.x && !parsed.k) throw new Error("invalid payload");
+  if (parsed.k !== undefined) {
+    if (typeof parsed.k !== "string" || !/^[0-9a-f]{4,8}$/.test(parsed.k)) throw new Error("invalid payload");
+    out.sticker = parsed.k;
+  }
   if (parsed.id !== undefined) {
     if (typeof parsed.id !== "string" || !parsed.id) throw new Error("invalid payload");
     out.id = parsed.id;
