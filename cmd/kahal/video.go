@@ -13,7 +13,7 @@ import (
 	"time"
 )
 
-// videoSchedule is the daily window for Video night. Times are EAT (UTC+3),
+// videoSchedule is the daily window for Live video. Times are EAT (UTC+3),
 // matching the audience the site is built for. A zero window means closed.
 type videoSchedule struct {
 	enabled bool
