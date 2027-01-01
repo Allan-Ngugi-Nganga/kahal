@@ -71,7 +71,6 @@
 @media(max-width:390px){.msg-row .sticker.sticker-custom{width:104px;height:104px}}
 
 .home-link{text-decoration:none}
-.chat-watermark{position:static;transform:none;flex:0 0 auto;pointer-events:none;user-select:none;-webkit-user-select:none;display:inline-flex;align-items:center;gap:4px;padding:4px 8px 4px 7px;border-radius:999px;background:var(--frame);border:0;color:var(--muted);font:600 10px/1 Inter,system-ui,sans-serif;letter-spacing:-.01em;opacity:.9;white-space:nowrap}
-.chat-watermark i{width:6px;height:6px;border-radius:50%;background:var(--out);flex:0 0 6px}
+.chat-watermark{position:static;transform:none;flex:0 0 auto;pointer-events:none;user-select:none;-webkit-user-select:none;display:inline-flex;align-items:center;padding:4px 9px;border-radius:999px;background:var(--frame);border:0;color:var(--muted);font:600 10px/1 Inter,system-ui,sans-serif;letter-spacing:-.01em;opacity:.9;white-space:nowrap}
 .chat-watermark b{color:var(--text);font-weight:800}
 .chat-watermark span{font-weight:500;opacity:.85}
