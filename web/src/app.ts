@@ -76,7 +76,6 @@ const skipBtn = $<HTMLButtonElement>("skip-btn");
 const nextBtn = $<HTMLButtonElement>("next-btn");
 const sealBtn = $<HTMLButtonElement>("seal-btn");
 const reportBtn = $<HTMLButtonElement>("report-btn");
-const passportOpen = $<HTMLButtonElement>("passport-open");
 const landingPassport = $<HTMLButtonElement>("landing-passport");
 const peerFlag = $<HTMLElement>("peer-flag");
 const peerName = $<HTMLElement>("peer-name");
@@ -303,7 +302,6 @@ function updatePassportUI(): void {
   const entries = Object.entries(passport.countries).sort((a, b) => b[1] - a[1]);
   $<HTMLElement>("passport-countries-count").textContent = String(entries.length);
   const withCount = tReplace("chat.passport_count", { n: passport.total });
-  passportOpen.textContent = withCount;
   landingPassport.textContent = passport.total ? withCount : t("nav.passport");
   const box = $<HTMLElement>("passport-countries");
   box.textContent = "";
@@ -452,11 +450,7 @@ function renderMessages(): void {
         find.type = "button";
         find.textContent = t("chat.find_next");
         find.addEventListener("click", () => startFind());
-        const share = document.createElement("button");
-        share.type = "button";
-        share.textContent = t("chat.share_passport");
-        share.addEventListener("click", () => openPassport());
-        actions.append(good, find, share, makeReportButton());
+        actions.append(good, find, makeReportButton());
         const foot = document.createElement("div");
         foot.className = "endchat-footer";
         foot.append(t("chat.enjoyed") + " ");
@@ -488,14 +482,7 @@ function renderMessages(): void {
         const sep2 = document.createElement("span");
         sep2.className = "sep";
         sep2.textContent = "·";
-        const share = document.createElement("button");
-        share.type = "button";
-        share.textContent = t("chat.share_passport");
-        share.addEventListener("click", () => openPassport());
-        const sep3 = document.createElement("span");
-        sep3.className = "sep";
-        sep3.textContent = "·";
-        row.append(label, sep1, find, sep2, share, sep3, makeReportButton());
+        row.append(label, sep1, find, sep2, makeReportButton());
       }
     } else {
       row.textContent = notice.text || (notice.kind === "searching" ? t("chat.searching_long") : "");
@@ -1018,7 +1005,7 @@ function loadSharePassport(): Promise<void> {
     const existing = (window as any).KahalSharePassport;
     if (existing) { resolve(); return; }
     const s = document.createElement("script");
-    s.src = "/static/sharepassport.js?v=0.4.20";
+    s.src = "/static/sharepassport.js?v=0.4.21";
     s.onload = () => resolve();
     s.onerror = () => reject(new Error("share script"));
     document.head.appendChild(s);
@@ -1137,10 +1124,8 @@ function initDialogs(): void {
   });
   $<HTMLButtonElement>("about-open").addEventListener("click", () => $<HTMLDialogElement>("about-modal").showModal());
   vibesOpen.addEventListener("click", openVibes);
-  passportOpen.addEventListener("click", openPassport);
   landingPassport.addEventListener("click", openPassport);
   reportBtn.addEventListener("click", reportAndNext);
-  $<HTMLButtonElement>("share-btn").addEventListener("click", () => void sharePassport());
   $<HTMLButtonElement>("passport-share").addEventListener("click", () => void sharePassport());
 }
 
