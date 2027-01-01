@@ -52,7 +52,7 @@ func TestSecurityHeadersOnEveryResponse(t *testing.T) {
 		"Strict-Transport-Security":  "max-age=31536000; includeSubDomains",
 		"X-Content-Type-Options":     "nosniff",
 		"Referrer-Policy":            "no-referrer",
-		"Permissions-Policy":         "camera=(), microphone=(self), geolocation=(), payment=()",
+		"Permissions-Policy":         "camera=(self), microphone=(self), geolocation=(), payment=()",
 		"Cross-Origin-Opener-Policy": "same-origin",
 	}
 	for key, value := range want {
@@ -72,7 +72,7 @@ func TestSupportPageSecurityHeadersAndSponsor(t *testing.T) {
 		"Strict-Transport-Security":  "max-age=31536000; includeSubDomains",
 		"X-Content-Type-Options":     "nosniff",
 		"Referrer-Policy":            "no-referrer",
-		"Permissions-Policy":         "camera=(), microphone=(self), geolocation=(), payment=()",
+		"Permissions-Policy":         "camera=(self), microphone=(self), geolocation=(), payment=()",
 		"Cross-Origin-Opener-Policy": "same-origin",
 	}
 	request := func(data supportData) *httptest.ResponseRecorder {

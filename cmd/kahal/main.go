@@ -35,7 +35,7 @@ import (
 	"github.com/Allan-Ngugi-Nganga/kahal/web"
 )
 
-var version = "0.4.13"
+var version = "0.4.14"
 
 const repoURL = "https://github.com/Allan-Ngugi-Nganga/kahal"
 
@@ -124,8 +124,15 @@ func main() {
 		log.Fatalf("kahal: guard: %v", err)
 	}
 	turnstileSiteKey := os.Getenv("KAHAL_TURNSTILE_SITE_KEY")
+	videoOn := os.Getenv("KAHAL_VIDEO_ENABLED") != "0"
+	videoTurn := newTurnClient(os.Getenv("KAHAL_TURN_KEY_ID"), os.Getenv("KAHAL_TURN_KEY_SECRET"))
+	videoSched := newVideoSchedule(videoOn && videoTurn != nil)
+	if videoOn && videoTurn == nil {
+		log.Printf("kahal: video night disabled: TURN key and secret are not configured")
+	}
 
 	mm := match.New()
+	mm.SetVideoGate(func() bool { return videoSched.open(time.Now()) })
 	go mm.RunCleanup(ctx)
 	wsSrv := ws.NewServer(mm, g, *workers)
 	wsSrv.SetAllowedOrigins(splitCSV(os.Getenv("KAHAL_ALLOWED_ORIGINS")))
@@ -222,15 +229,39 @@ func main() {
 			"turnstile_site_key": turnstileSiteKey,
 			"repo":               repoURL,
 			"version":            version,
+			"video": map[string]any{
+				"enabled":   videoSched.enabled,
+				"open":      videoSched.open(time.Now()),
+				"opens_at":  videoSched.opensAt(),
+				"closes_at": videoSched.closesAt(),
+				"timezone":  "EAT",
+			},
 		}
 		if !shutdownAt.IsZero() {
 			cfg["shutdown_at"] = shutdownAt.Format(time.RFC3339)
 		}
 		_ = json.NewEncoder(w).Encode(cfg)
 	})
+	public.HandleFunc("/turn", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Cache-Control", "no-store")
+		if videoTurn == nil || !videoSched.open(time.Now()) {
+			w.WriteHeader(http.StatusForbidden)
+			_ = json.NewEncoder(w).Encode(map[string]any{"error": "video night is closed"})
+			return
+		}
+		ice, err := videoTurn.iceServers(r.Context())
+		if err != nil {
+			w.WriteHeader(http.StatusBadGateway)
+			_ = json.NewEncoder(w).Encode(map[string]any{"error": "video relay unavailable"})
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"iceServers": ice})
+	})
 	public.HandleFunc("/static/style.css", asset("style.css", "text/css; charset=utf-8"))
 	public.HandleFunc("/static/app.js", asset("app.js", "application/javascript; charset=utf-8"))
 	public.HandleFunc("/static/voice.js", asset("static/voice.js", "application/javascript; charset=utf-8"))
+	public.HandleFunc("/static/voice.css", asset("static/voice.css", "text/css; charset=utf-8"))
 	public.HandleFunc("/static/turnstile.js", asset("static/turnstile.js", "application/javascript; charset=utf-8"))
 	public.HandleFunc("/static/i18n.js", asset("static/i18n.js", "application/javascript; charset=utf-8"))
 	public.HandleFunc("/static/earth.webp", asset("static/earth.webp", "image/webp"))
@@ -241,6 +272,8 @@ func main() {
 	public.HandleFunc("/static/worldmap.js", asset("static/worldmap.js", "application/javascript; charset=utf-8"))
 	public.HandleFunc("/static/chatui.js", asset("static/chatui.js", "application/javascript; charset=utf-8"))
 	public.HandleFunc("/static/chatui.css", asset("static/chatui.css", "text/css; charset=utf-8"))
+	public.HandleFunc("/static/video.js", asset("static/video.js", "application/javascript; charset=utf-8"))
+	public.HandleFunc("/static/video.css", asset("static/video.css", "text/css; charset=utf-8"))
 	public.HandleFunc("/static/sharepassport.js", asset("static/sharepassport.js", "application/javascript; charset=utf-8"))
 	public.HandleFunc("/static/support.css", asset("static/support.css", "text/css; charset=utf-8"))
 	public.HandleFunc("/static/support.js", asset("static/support.js", "application/javascript; charset=utf-8"))
@@ -479,7 +512,7 @@ func securityHeaders(next http.Handler) http.Handler {
 		h.Set("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("Referrer-Policy", "no-referrer")
-		h.Set("Permissions-Policy", "camera=(), microphone=(self), geolocation=(), payment=()")
+		h.Set("Permissions-Policy", "camera=(self), microphone=(self), geolocation=(), payment=()")
 		h.Set("Cross-Origin-Opener-Policy", "same-origin")
 		next.ServeHTTP(w, r)
 	})

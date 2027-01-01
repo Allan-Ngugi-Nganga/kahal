@@ -1,0 +1,13 @@
+.voice-chip{margin-top:3px;border:0;background:var(--frame);color:var(--out);border-radius:999px;padding:3px 9px;font-size:10px;font-weight:700;line-height:1.2;white-space:nowrap}
+.voice-chip.on{border:1px solid var(--border);background:transparent;color:var(--danger)}
+.voice-bubble{display:flex;align-items:center;gap:8px;padding:8px 10px;min-width:190px;max-width:100%;white-space:normal;user-select:none;-webkit-touch-callout:none}
+.vn-play{flex:0 0 28px;width:28px;height:28px;border-radius:50%;border:0;background:#7f7f7f38;color:inherit;display:inline-flex;align-items:center;justify-content:center;padding:0}
+.vn-play svg{width:14px;height:14px;fill:currentColor;stroke:none}
+.vn-wave{display:flex;align-items:center;gap:1.5px;height:24px;flex:1;min-width:96px}
+.vn-bar{display:block;width:2px;min-height:3px;border-radius:1px;background:currentColor;opacity:.55;transform-origin:center}
+.voice-bubble.playing .vn-bar{animation:vnwave .7s ease-in-out infinite alternate;opacity:.9}
+.vn-dur{font-size:11px;font-variant-numeric:tabular-nums;opacity:.8;flex:0 0 auto}
+.vn-speed{border:0;background:transparent;color:inherit;font-size:11px;font-weight:700;padding:2px 3px;min-width:28px;flex:0 0 auto;opacity:.85}
+.vn-unsupported{font-size:12px;line-height:1.3}
+.voice-bubble.playing .vn-bar,.rec-dot{animation:none}
+@keyframes vnwave{0%{transform:scaleY(.55)}to{transform:scaleY(1)}}

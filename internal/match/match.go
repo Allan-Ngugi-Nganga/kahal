@@ -31,6 +31,11 @@ const (
 	MaxTextForVoice     = 3
 	RevealAfterMessages = 3
 	SkipCooldown        = 10 * time.Second
+	// WebRTC signalling is an opaque encrypted blob exchanged before media
+	// starts. It is smaller than a voice note but has its own chunk budget.
+	MaxSignalBytes  = 32 << 10
+	MaxSignalChunks = 32
+	SignalChunkSize = 6000
 )
 
 var (
@@ -50,6 +55,9 @@ var (
 	ErrVoiceBusy         = errors.New("voice note already in progress")
 	ErrVoiceInvalid      = errors.New("invalid voice note")
 	ErrVoiceTooLarge     = errors.New("voice note exceeds limit")
+	ErrVideoClosed       = errors.New("video night is closed")
+	ErrSignalInvalid     = errors.New("invalid video signal")
+	ErrSignalTooLarge    = errors.New("video signal exceeds limit")
 )
 
 var allowedVoiceMimes = map[string]bool{
@@ -95,6 +103,12 @@ type Pair struct {
 	VoiceLastA     time.Time
 	VoiceLastB     time.Time
 	VoiceActive    map[uint64]*voiceNote
+
+	// Video marks an Omegle-style video-night pair. Video mode uses the same
+	// encrypted text relay and a separate queue; media itself never touches the
+	// relay. SignalActive holds only chunk accounting while SDP is in flight.
+	Video        bool
+	SignalActive map[uint64]*rtcSignal
 }
 
 // CountryVibe is a RAM-only per-country chat reputation counter.
@@ -131,14 +145,24 @@ type voiceNote struct {
 	seen     map[int]bool
 }
 
+type rtcSignal struct {
+	id       string
+	chunks   int
+	received int
+	bytes    int
+	seen     map[int]bool
+}
+
 type Matchmaker struct {
 	mu sync.Mutex
 
 	peers      map[uint64]Peer
 	queue      []*waiter
+	videoQueue []*waiter
 	waiters    map[uint64]*waiter
 	pairByPeer map[uint64]*Pair
 	pairs      map[string]*Pair
+	videoGate  func() bool
 
 	// reports[targetSession][reporterSession] = last report time.
 	reports  map[string]map[string]time.Time
@@ -181,6 +205,19 @@ func (m *Matchmaker) SetStats(s Stats) {
 	m.mu.Lock()
 	m.stats = s
 	m.mu.Unlock()
+}
+
+// SetVideoGate installs the schedule check for video night. It is called while
+// the matchmaker lock is held, so the implementation must not block or call
+// back into the matchmaker.
+func (m *Matchmaker) SetVideoGate(gate func() bool) {
+	m.mu.Lock()
+	m.videoGate = gate
+	m.mu.Unlock()
+}
+
+func (m *Matchmaker) videoOpenLocked() bool {
+	return m.videoGate != nil && m.videoGate()
 }
 
 // Connect registers a live connection. It is called once after a WebSocket
@@ -231,6 +268,16 @@ func (m *Matchmaker) Disconnect(id uint64) {
 // Find leaves any current match and enqueues the peer in the single global
 // queue. Old clients may still send a topic field; it is ignored by the WS layer.
 func (m *Matchmaker) Find(id uint64) error {
+	return m.findFor(id, false)
+}
+
+// FindVideo enqueues a peer in the video-night queue. It never matches with a
+// text-only waiter and fails when the schedule is closed.
+func (m *Matchmaker) FindVideo(id uint64) error {
+	return m.findFor(id, true)
+}
+
+func (m *Matchmaker) findFor(id uint64, video bool) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	p := m.peers[id]
@@ -243,6 +290,9 @@ func (m *Matchmaker) Find(id uint64) error {
 	}
 	if pair, ok := m.pairByPeer[id]; ok && !m.canSkipLocked(pair, id, now) {
 		return ErrSkipCooldown
+	}
+	if video && !m.videoOpenLocked() {
+		return ErrVideoClosed
 	}
 	m.removeWaiterLocked(id)
 	if pair, ok := m.pairByPeer[id]; ok {
@@ -257,34 +307,38 @@ func (m *Matchmaker) Find(id uint64) error {
 			send(partner, map[string]any{"type": "partner_left", "messages": msgs})
 		}
 	}
-	err := m.findLocked(p)
+	err := m.findLocked(p, video)
 	if err == nil && m.stats != nil {
 		m.stats.QueueJoin()
 	}
 	return err
 }
 
-func (m *Matchmaker) findLocked(p Peer) error {
+func (m *Matchmaker) findLocked(p Peer, video bool) error {
 	if m.isBannedLocked(p, time.Now()) {
 		return ErrShadowBanned
 	}
-	for len(m.queue) > 0 {
-		candidate := m.queue[0]
-		m.queue = m.queue[1:]
+	q := &m.queue
+	if video {
+		q = &m.videoQueue
+	}
+	for len(*q) > 0 {
+		candidate := (*q)[0]
+		*q = (*q)[1:]
 		delete(m.waiters, candidate.peer.ID())
 		if _, ok := m.peers[candidate.peer.ID()]; !ok || candidate.peer.ID() == p.ID() {
 			continue
 		}
-		m.createPairLocked(p, candidate.peer)
+		m.createPairLocked(p, candidate.peer, video)
 		return nil
 	}
-	m.nextToken++
-	m.waiters[p.ID()] = &waiter{peer: p, enqueuedAt: time.Now()}
-	m.queue = append(m.queue, m.waiters[p.ID()])
+	w := &waiter{peer: p, enqueuedAt: time.Now()}
+	m.waiters[p.ID()] = w
+	*q = append(*q, w)
 	return nil
 }
 
-func (m *Matchmaker) createPairLocked(a, b Peer) {
+func (m *Matchmaker) createPairLocked(a, b Peer, video bool) {
 	if a == nil || b == nil || a.ID() == b.ID() {
 		return
 	}
@@ -301,7 +355,7 @@ func (m *Matchmaker) createPairLocked(a, b Peer) {
 		// to a time-derived id rather than failing a match.
 		idBytes = []byte(time.Now().UTC().Format("20060102150405.000"))
 	}
-	pair := &Pair{ID: hex.EncodeToString(idBytes), A: a, B: b, Started: time.Now()}
+	pair := &Pair{ID: hex.EncodeToString(idBytes), A: a, B: b, Started: time.Now(), Video: video}
 	delete(m.finished, a.ID())
 	delete(m.finished, b.ID())
 	m.pairs[pair.ID] = pair
@@ -310,8 +364,12 @@ func (m *Matchmaker) createPairLocked(a, b Peer) {
 
 	// Do not send either side's country (or the derived distance) at match
 	// start. It is revealed only after both peers have sent a few messages.
-	send(a, map[string]any{"type": "matched", "pair_id": pair.ID})
-	send(b, map[string]any{"type": "matched", "pair_id": pair.ID})
+	matched := map[string]any{"type": "matched", "pair_id": pair.ID}
+	if video {
+		matched["mode"] = "video"
+	}
+	send(a, matched)
+	send(b, matched)
 	m.pairsFormed.Add(1)
 	if m.stats != nil {
 		m.stats.PairFormed()
@@ -360,13 +418,17 @@ func (m *Matchmaker) removeWaiterLocked(peerID uint64) {
 		return
 	}
 	delete(m.waiters, peerID)
-	q := m.queue[:0]
-	for _, w := range m.queue {
-		if w.peer.ID() != peerID {
-			q = append(q, w)
+	drop := func(q []*waiter) []*waiter {
+		out := q[:0]
+		for _, w := range q {
+			if w.peer.ID() != peerID {
+				out = append(out, w)
+			}
 		}
+		return out
 	}
-	m.queue = q
+	m.queue = drop(m.queue)
+	m.videoQueue = drop(m.videoQueue)
 }
 
 // RelayKey forwards an opaque ECDH public key to the current partner.
@@ -649,6 +711,103 @@ func validVoiceNoteID(id string) bool {
 	return true
 }
 
+// RTCStart, RTCChunk and RTCEnd relay an encrypted WebRTC signalling blob
+// between the two peers of a video-night pair. The server only checks chunk
+// framing and byte caps; it never parses SDP or ICE and keeps no bytes after
+// the last chunk is forwarded.
+func (m *Matchmaker) RTCStart(id uint64, sigID string, chunks int, ivB64 string) error {
+	if !validVoiceNoteID(sigID) || chunks <= 0 || chunks > MaxSignalChunks {
+		return ErrSignalInvalid
+	}
+	iv, err := decodeB64(ivB64)
+	if err != nil || len(iv) == 0 || len(iv) > MaxIVBytes {
+		return ErrSignalInvalid
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	pair := m.pairByPeer[id]
+	if pair == nil {
+		return ErrNotPaired
+	}
+	if !pair.Video {
+		return ErrSignalInvalid
+	}
+	if pair.SignalActive == nil {
+		pair.SignalActive = map[uint64]*rtcSignal{}
+	}
+	if pair.SignalActive[id] != nil {
+		return ErrSignalInvalid
+	}
+	partner := pair.other(id)
+	if partner == nil {
+		return ErrNotPaired
+	}
+	pair.SignalActive[id] = &rtcSignal{id: sigID, chunks: chunks, seen: map[int]bool{}}
+	partner.Send(mustJSON(map[string]any{
+		"type": "rtc_start", "id": sigID, "chunks": chunks,
+		"iv": base64.StdEncoding.EncodeToString(iv),
+	}))
+	return nil
+}
+
+func (m *Matchmaker) RTCChunk(id uint64, sigID string, seq int, dataB64 string) error {
+	data, err := decodeB64(dataB64)
+	if err != nil || len(data) == 0 {
+		return ErrSignalInvalid
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	pair := m.pairByPeer[id]
+	if pair == nil {
+		return ErrNotPaired
+	}
+	if !pair.Video {
+		return ErrSignalInvalid
+	}
+	active := pair.SignalActive[id]
+	if active == nil || active.id != sigID || seq < 0 || seq >= active.chunks || active.seen[seq] {
+		return ErrSignalInvalid
+	}
+	if active.bytes+len(data) > MaxSignalBytes {
+		return ErrSignalTooLarge
+	}
+	active.bytes += len(data)
+	active.seen[seq] = true
+	active.received++
+	partner := pair.other(id)
+	if partner == nil {
+		return ErrNotPaired
+	}
+	partner.Send(mustJSON(map[string]any{
+		"type": "rtc_chunk", "id": sigID, "seq": seq,
+		"data": base64.StdEncoding.EncodeToString(data),
+	}))
+	return nil
+}
+
+func (m *Matchmaker) RTCEnd(id uint64, sigID string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	pair := m.pairByPeer[id]
+	if pair == nil {
+		return ErrNotPaired
+	}
+	if !pair.Video {
+		return ErrSignalInvalid
+	}
+	active := pair.SignalActive[id]
+	if active == nil || active.id != sigID || active.received != active.chunks {
+		return ErrSignalInvalid
+	}
+	delete(pair.SignalActive, id)
+	partner := pair.other(id)
+	if partner == nil {
+		return ErrNotPaired
+	}
+	partner.Send(mustJSON(map[string]any{"type": "rtc_end", "id": sigID}))
+	return nil
+}
+
 // RelayTyping forwards a boolean typing indicator.
 func (m *Matchmaker) RelayTyping(id uint64, typing bool) error {
 	start := time.Now()
@@ -683,16 +842,20 @@ func (m *Matchmaker) Skip(id uint64) error {
 	if !m.canSkipLocked(pair, id, now) {
 		return ErrSkipCooldown
 	}
+	if pair.Video && !m.videoOpenLocked() {
+		return ErrVideoClosed
+	}
 	m.removeWaiterLocked(id)
 	msgs := pair.Msgs
 	partner := pair.other(id)
+	wasVideo := pair.Video
 	m.removePairLocked(pair)
 	m.finished[id] = finishedPair{pairID: pair.ID, partnerCountry: country(partner), partnerKey: sessionKey(partner), msgs: msgs}
 	if partner != nil && partner.ID() != 0 {
 		m.finished[partner.ID()] = finishedPair{pairID: pair.ID, partnerCountry: country(p), partnerKey: p.SessionKey(), msgs: msgs}
 		send(partner, map[string]any{"type": "partner_left", "messages": msgs})
 	}
-	return m.findLocked(p)
+	return m.findLocked(p, wasVideo)
 }
 
 // canSkipLocked reports whether a paired peer has met the skip cooldown:
