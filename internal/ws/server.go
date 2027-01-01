@@ -650,7 +650,7 @@ func (s *Server) handleMessage(c *client, raw []byte) {
 		return
 	}
 	now := time.Now()
-	if in.Type == "vn_chunk" || in.Type == "rtc_chunk" {
+	if in.Type == "vn_chunk" || in.Type == "rtc_chunk" || in.Type == "stk_chunk" {
 		if !c.allowChunk(now) {
 			return
 		}
@@ -719,6 +719,12 @@ func (s *Server) handleMessage(c *client, raw []byte) {
 		err = s.match.RTCChunk(c.id, in.ID, in.Seq, in.Data)
 	case "rtc_end":
 		err = s.match.RTCEnd(c.id, in.ID)
+	case "stk_start":
+		err = s.match.StickerStart(c.id, in.ID, in.Mime, in.Chunks, in.IV)
+	case "stk_chunk":
+		err = s.match.StickerChunk(c.id, in.ID, in.Seq, in.Data)
+	case "stk_end":
+		err = s.match.StickerEnd(c.id, in.ID)
 	default:
 		return
 	}

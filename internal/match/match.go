@@ -36,6 +36,10 @@ const (
 	MaxSignalBytes  = 32 << 10
 	MaxSignalChunks = 32
 	SignalChunkSize = 6000
+	// Custom stickers are small encrypted images relayed in chunks; nothing is
+	// retained after the last chunk.
+	MaxStickerBytes  = 64 << 10
+	MaxStickerChunks = 16
 	// Soft preferences and anti-rematch memory. All of this is RAM-only and
 	// disappears when the process or the pair does.
 	PrefsFallback     = 10 * time.Second
@@ -71,6 +75,12 @@ var allowedVoiceMimes = map[string]bool{
 	"audio/webm;codecs=opus": true,
 	"audio/mp4":              true,
 	"audio/ogg;codecs=opus":  true,
+}
+
+var allowedStickerMimes = map[string]bool{
+	"image/webp": true,
+	"image/png":  true,
+	"image/jpeg": true,
 }
 
 // Peer is the minimal transport surface the matchmaker needs. Send accepts a
@@ -114,9 +124,10 @@ type Pair struct {
 	// Video and Voice mark call pairs. Both use the same encrypted text relay
 	// and WebRTC signalling; media itself never touches the relay. SignalActive
 	// holds only chunk accounting while SDP is in flight.
-	Video        bool
-	Voice        bool
-	SignalActive map[uint64]*rtcSignal
+	Video         bool
+	Voice         bool
+	SignalActive  map[uint64]*rtcSignal
+	StickerActive map[uint64]*rtcSignal
 }
 
 // CountryVibe is a RAM-only per-country chat reputation counter.
@@ -1015,6 +1026,93 @@ func (m *Matchmaker) RTCEnd(id uint64, sigID string) error {
 		return ErrNotPaired
 	}
 	partner.Send(mustJSON(map[string]any{"type": "rtc_end", "id": sigID}))
+	return nil
+}
+
+// StickerStart, StickerChunk and StickerEnd relay an encrypted custom sticker
+// image between paired peers. Like media signalling, the server only checks
+// framing and byte caps; sticker bytes are never retained or parsed.
+func (m *Matchmaker) StickerStart(id uint64, stickerID, mime string, chunks int, ivB64 string) error {
+	if !validVoiceNoteID(stickerID) || !allowedStickerMimes[mime] || chunks <= 0 || chunks > MaxStickerChunks {
+		return ErrSignalInvalid
+	}
+	iv, err := decodeB64(ivB64)
+	if err != nil || len(iv) == 0 || len(iv) > MaxIVBytes {
+		return ErrSignalInvalid
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	pair := m.pairByPeer[id]
+	if pair == nil {
+		return ErrNotPaired
+	}
+	if pair.StickerActive == nil {
+		pair.StickerActive = map[uint64]*rtcSignal{}
+	}
+	if pair.StickerActive[id] != nil {
+		return ErrSignalInvalid
+	}
+	partner := pair.other(id)
+	if partner == nil {
+		return ErrNotPaired
+	}
+	pair.StickerActive[id] = &rtcSignal{id: stickerID, chunks: chunks, seen: map[int]bool{}}
+	partner.Send(mustJSON(map[string]any{
+		"type": "stk_start", "id": stickerID, "mime": mime, "chunks": chunks,
+		"iv": base64.StdEncoding.EncodeToString(iv),
+	}))
+	return nil
+}
+
+func (m *Matchmaker) StickerChunk(id uint64, stickerID string, seq int, dataB64 string) error {
+	data, err := decodeB64(dataB64)
+	if err != nil || len(data) == 0 {
+		return ErrSignalInvalid
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	pair := m.pairByPeer[id]
+	if pair == nil {
+		return ErrNotPaired
+	}
+	active := pair.StickerActive[id]
+	if active == nil || active.id != stickerID || seq < 0 || seq >= active.chunks || active.seen[seq] {
+		return ErrSignalInvalid
+	}
+	if active.bytes+len(data) > MaxStickerBytes {
+		return ErrSignalTooLarge
+	}
+	active.bytes += len(data)
+	active.seen[seq] = true
+	active.received++
+	partner := pair.other(id)
+	if partner == nil {
+		return ErrNotPaired
+	}
+	partner.Send(mustJSON(map[string]any{
+		"type": "stk_chunk", "id": stickerID, "seq": seq,
+		"data": base64.StdEncoding.EncodeToString(data),
+	}))
+	return nil
+}
+
+func (m *Matchmaker) StickerEnd(id uint64, stickerID string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	pair := m.pairByPeer[id]
+	if pair == nil {
+		return ErrNotPaired
+	}
+	active := pair.StickerActive[id]
+	if active == nil || active.id != stickerID || active.received != active.chunks {
+		return ErrSignalInvalid
+	}
+	delete(pair.StickerActive, id)
+	partner := pair.other(id)
+	if partner == nil {
+		return ErrNotPaired
+	}
+	partner.Send(mustJSON(map[string]any{"type": "stk_end", "id": stickerID}))
 	return nil
 }
 

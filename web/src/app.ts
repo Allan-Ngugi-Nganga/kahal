@@ -26,6 +26,7 @@ type ChatMsg = {
   ts: number;
   voice?: VoiceClip;
   sticker?: string;
+  customSticker?: string;
   reply?: { text: string; self: boolean };
   reaction?: string;
 };
@@ -115,6 +116,7 @@ let reportedThisPair = false;
 let voice: VoiceApi | null = null;
 let video: VideoApi | null = null;
 let voiceCall: any = null;
+let customStickers: any = null;
 let videoMode = false;
 let voiceMode = false;
 
@@ -400,7 +402,16 @@ function renderMessages(): void {
     const row = document.createElement("div");
     row.className = `msg-row ${m.me ? "out" : "in"}${samePrev ? " same" : ""}`;
     if (m.id) row.dataset.msgId = m.id;
-    if (m.sticker) {
+    if (m.customSticker) {
+      const img = document.createElement("img");
+      img.className = "sticker sticker-custom";
+      img.src = m.customSticker;
+      img.alt = t("chat.sticker");
+      img.width = 120;
+      img.height = 120;
+      img.draggable = false;
+      row.appendChild(img);
+    } else if (m.sticker) {
       const img = document.createElement("img");
       img.className = "sticker";
       img.src = "/static/stickers/" + m.sticker + ".svg";
@@ -791,6 +802,11 @@ function handleFrame(msg: any): void {
       if (voiceMode) voiceCall?.handleFrame(msg);
       else video?.handleFrame(msg);
       break;
+    case "stk_start":
+    case "stk_chunk":
+    case "stk_end":
+      customStickers?.handleFrame(msg);
+      break;
     case "partner_left":
       showPartnerLeft(Number(msg.messages) || 0);
       break;
@@ -1079,7 +1095,7 @@ function loadSharePassport(): Promise<void> {
     const existing = (window as any).KahalSharePassport;
     if (existing) { resolve(); return; }
     const s = document.createElement("script");
-    s.src = "/static/sharepassport.js?v=0.4.26";
+    s.src = "/static/sharepassport.js?v=0.4.27";
     s.onload = () => resolve();
     s.onerror = () => reject(new Error("share script"));
     document.head.appendChild(s);
@@ -1262,6 +1278,27 @@ function init(): void {
       if (messages.length > 250) messages = messages.slice(-250);
     },
     state: () => ({ paired, sessionKey, pairId, ended }),
+  }) || null;
+  customStickers = (window as any).KahalStickers?.initStickers({
+    t,
+    toast: showToast,
+    wsSend,
+    state: () => ({ paired, sessionKey, pairId }),
+    addSticker: (url: string, mine: boolean) => {
+      messages.push({ me: mine, id: newId(), text: "", customSticker: url, ts: Date.now() });
+      if (mine) {
+        replyTo = null;
+        renderReplyBar();
+        voice?.onTextSent();
+      } else {
+        receivedAny = true;
+        updateSkipCooldown();
+        voice?.onTextReceived();
+      }
+      if (messages.length > 250) messages = messages.slice(-250);
+      renderMessages();
+      voice?.syncComposer();
+    },
   }) || null;
   voiceCall = (window as any).KahalVoiceCall?.initVoiceCall({
     t,
