@@ -41,10 +41,3 @@ body.voice-on .chat-header-in,body.voice-on .messages-inner,body.voice-on .compo
 @media(min-width:900px) and (max-width:1100px){
 body.voice-on .chat-view{grid-template-columns:minmax(0,1fr) 320px}
 }
-
-@media(max-width:899px){
-  body.voice-on .voice-stage{padding-bottom:18px}
-  body.voice-on .voice-ctrl{position:fixed;left:0;right:0;bottom:0;z-index:40;padding:18px 10px calc(12px + env(safe-area-inset-bottom));background:linear-gradient(transparent,rgba(0,0,0,.78));pointer-events:none}
-  body.voice-on .composer{padding-bottom:calc(94px + env(safe-area-inset-bottom))}
-  body.voice-on.call-standby .messages{padding-bottom:calc(104px + env(safe-area-inset-bottom))}
-}
