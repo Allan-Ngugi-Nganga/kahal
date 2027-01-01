@@ -30,7 +30,7 @@ function ensureStyles(): void {
   const l = document.createElement("link");
   l.id = "chatui-css";
   l.rel = "stylesheet";
-  l.href = "/static/chatui.css?v=0.4.31";
+  l.href = "/static/chatui.css?v=0.4.32";
   document.head.appendChild(l);
 }
 function closePicker(): void {
@@ -325,6 +325,13 @@ function initModeSwitch(): void {
   start.type = "button";
   start.className = "primary mode-start";
   start.id = "mode-start";
+  const updateSlider = (): void => {
+    const visible = buttons.filter((b) => !b.hidden);
+    const n = Math.max(visible.length, 1);
+    const i = Math.max(0, visible.findIndex((b) => b.dataset.mode === current));
+    sw.style.setProperty("--mode-count", String(n));
+    slider.style.transform = `translateX(${i * 100}%)`;
+  };
   const select = (m: Mode): void => {
     current = m;
     const i = modes.findIndex((x) => x[0] === m);
@@ -333,7 +340,7 @@ function initModeSwitch(): void {
       b.setAttribute("aria-selected", String(on));
       b.tabIndex = on ? 0 : -1;
     });
-    slider.style.transform = `translateX(${i * 100}%)`;
+    updateSlider();
     start.textContent = modes[i][2];
   };
   for (const [m, label] of modes) {
@@ -371,6 +378,7 @@ function initModeSwitch(): void {
     vb.disabled = !vsrc || vsrc.disabled;
     if (vsrc?.title) vb.title = vsrc.title;
     if (current === "video" && vb.disabled) select("text");
+    updateSlider();
   };
   if (sources && typeof MutationObserver !== "undefined") {
     new MutationObserver(sync).observe(sources, { childList: true, subtree: true, attributes: true, attributeFilter: ["disabled", "hidden", "title"] });
