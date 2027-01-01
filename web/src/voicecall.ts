@@ -1,0 +1,537 @@
+type VoiceHost = {
+  t(key: string): string;
+  toast(text: string, ms?: number): void;
+  wsSend(obj: unknown): boolean;
+  state(): {
+    paired: boolean;
+    sessionKey: CryptoKey | null;
+    pairId: string;
+    ended: boolean;
+    myPub: string;
+    peerPub: string | null;
+  };
+  startVoice(): void;
+  next(): void;
+  leave(): void;
+};
+export type VoiceCallApi = {
+  prepare(): Promise<boolean>;
+  onSearching(): void;
+  onSecure(): void;
+  onPartnerLeft(): void;
+  handleFrame(msg: any): void;
+  stop(): void;
+};
+type Pending = {
+  chunks: number;
+  iv: Uint8Array;
+  parts: (Uint8Array | null)[];
+  got: number;
+  bytes: number;
+  timer: number;
+};
+
+let host: VoiceHost;
+let stream: MediaStream | null = null;
+let armed = false;
+let modal: HTMLElement | null = null;
+let modalDone: ((ok: boolean) => void) | null = null;
+let modalKey: ((ev: KeyboardEvent) => void) | null = null;
+let stage: HTMLElement | null = null;
+let waitEl: HTMLElement | null = null;
+let remoteAudio: HTMLAudioElement | null = null;
+let soundBtn: HTMLButtonElement | null = null;
+let pc: RTCPeerConnection | null = null;
+let peerInit: Promise<void> | null = null;
+let iceCache: RTCIceServer[] | null = null;
+let iceAt = 0;
+let connectTimer = 0;
+let signalChain: Promise<void> = Promise.resolve();
+let pending = new Map<string, Pending>();
+let micOn = true;
+let starting = false;
+let wired = false;
+const CHUNK = 6000;
+const MIC_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>';
+const ICONS: Record<string, string> = {
+  mic: MIC_SVG,
+  micOff: MIC_SVG + '<path d="M3 3l18 18"/>',
+  sound: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 10v4h4l5 4V6l-5 4H5Z"/><path d="M16 9a4 4 0 0 1 0 6m2.5-8.5a7.5 7.5 0 0 1 0 11"/></svg>',
+  next: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 5 9 7-9 7V5Z"/><path d="M19 5v14"/></svg>',
+  stop: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 14c5-4 11-4 16 0l-2 4-4-2v-3c-2-1-4-1-6 0v3l-4 2-2-4Z"/></svg>',
+};
+
+function ensureStyles(): void {
+  if (document.getElementById("voicecall-css")) return;
+  const l = document.createElement("link");
+  l.id = "voicecall-css";
+  l.rel = "stylesheet";
+  l.href = "/static/voicecall.css?v=0.4.25";
+  document.head.appendChild(l);
+}
+function b64(bytes: Uint8Array): string {
+  let s = "";
+  for (let i = 0; i < bytes.length; i++) s += String.fromCharCode(bytes[i]);
+  return btoa(s);
+}
+function unb64(s: string): Uint8Array {
+  const raw = atob(s);
+  const out = new Uint8Array(raw.length);
+  for (let i = 0; i < raw.length; i++) out[i] = raw.charCodeAt(i);
+  return out;
+}
+function hexId(): string {
+  const b = crypto.getRandomValues(new Uint8Array(8));
+  return Array.from(b).map((x) => x.toString(16).padStart(2, "0")).join("");
+}
+function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, text = ""): HTMLElementTagNameMap[K] {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text) e.textContent = text;
+  return e;
+}
+async function getIce(): Promise<RTCIceServer[]> {
+  if (iceCache && Date.now() - iceAt < 10 * 60 * 1000) return iceCache;
+  const r = await fetch("/turn", { credentials: "same-origin", cache: "no-store" });
+  if (!r.ok) throw new Error("turn unavailable");
+  const j = await r.json();
+  const list = Array.isArray(j.iceServers) ? j.iceServers : j.iceServers ? [j.iceServers] : [];
+  if (!list.length) throw new Error("no ice servers");
+  iceCache = list;
+  iceAt = Date.now();
+  return list;
+}
+function stopLocal(): void {
+  armed = false;
+  if (stream) {
+    for (const tr of stream.getTracks()) tr.stop();
+    stream = null;
+  }
+}
+function finishModal(ok: boolean): void {
+  if (modalKey) {
+    document.removeEventListener("keydown", modalKey);
+    modalKey = null;
+  }
+  if (modal) {
+    modal.remove();
+    modal = null;
+  }
+  const done = modalDone;
+  modalDone = null;
+  if (!ok) stopLocal();
+  done?.(ok);
+}
+async function prepare(): Promise<boolean> {
+  ensureStyles();
+  if (stream && armed && !modal) return true;
+  try {
+    await getIce();
+  } catch {
+    host.toast(host.t("call.unavailable"));
+    return false;
+  }
+  if (!navigator.mediaDevices?.getUserMedia || typeof RTCPeerConnection === "undefined") {
+    host.toast(host.t("call.unavailable"));
+    return false;
+  }
+  let s: MediaStream;
+  try {
+    s = await navigator.mediaDevices.getUserMedia({
+      video: false,
+      audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+    });
+  } catch (e: any) {
+    const name = e?.name || "";
+    host.toast(host.t(name === "NotAllowedError" || name === "SecurityError" ? "call.denied" : "call.unavailable"));
+    return false;
+  }
+  stopLocal();
+  stream = s;
+  armed = true;
+  micOn = true;
+  return await new Promise<boolean>((resolve) => {
+    modalDone = resolve;
+    const overlay = el("div", "voice-modal");
+    overlay.setAttribute("role", "dialog");
+    overlay.setAttribute("aria-modal", "true");
+    overlay.setAttribute("aria-label", host.t("call.title"));
+    const box = el("div", "voice-box");
+    const badge = el("div", "voice-badge");
+    badge.innerHTML = MIC_SVG;
+    const kicker = el("div", "voice-kicker", host.t("call.title"));
+    const title = el("div", "voice-title", host.t("call.ready"));
+    const copy = el("p", "voice-copy", host.t("call.consent"));
+    const actions = el("div", "voice-actions");
+    const cancel = el("button", "voice-btn", host.t("call.cancel"));
+    cancel.type = "button";
+    cancel.addEventListener("click", () => finishModal(false));
+    const go = el("button", "voice-btn primary", host.t("call.start"));
+    go.type = "button";
+    go.addEventListener("click", () => finishModal(true));
+    actions.append(cancel, go);
+    box.append(badge, kicker, title, copy, actions);
+    overlay.appendChild(box);
+    overlay.addEventListener("click", (ev) => { if (ev.target === overlay) finishModal(false); });
+    modalKey = (ev) => { if (ev.key === "Escape") finishModal(false); };
+    document.addEventListener("keydown", modalKey);
+    document.body.appendChild(overlay);
+    modal = overlay;
+  });
+}
+function showWait(text: string): void {
+  if (!stage || !waitEl) return;
+  stage.classList.remove("live");
+  waitEl.hidden = false;
+  waitEl.textContent = text;
+}
+function showLive(): void {
+  if (!stage || !waitEl) return;
+  stage.classList.add("live");
+  waitEl.hidden = true;
+  playRemote();
+}
+function playRemote(): void {
+  if (!remoteAudio) return;
+  remoteAudio.muted = false;
+  const p = remoteAudio.play();
+  if (p && typeof p.catch === "function") {
+    p.catch(() => {
+      if (!remoteAudio) return;
+      remoteAudio.muted = true;
+      if (soundBtn) soundBtn.hidden = false;
+      remoteAudio.play().catch(() => {});
+    });
+  }
+}
+function createStage(): void {
+  if (stage) return;
+  const chatView = document.getElementById("chat-view");
+  const messages = document.getElementById("messages");
+  if (!chatView || !messages || !stream) return;
+  const wrap = el("div", "voice-stage");
+  wrap.id = "voice-stage";
+  const avatar = el("div", "voice-avatar");
+  avatar.innerHTML = MIC_SVG;
+  const title = el("div", "voice-stage-title", host.t("call.title"));
+  const wait = el("div", "voice-wait", host.t("call.searching"));
+  wait.id = "voice-wait";
+  const audio = document.createElement("audio");
+  audio.id = "voice-remote";
+  audio.autoplay = true;
+  const ctrl = el("div", "voice-ctrl");
+  const mk = (act: string, key: string, cls = "") => {
+    const b = el("button", "voice-ctl " + cls);
+    b.type = "button";
+    b.dataset.act = act;
+    b.setAttribute("aria-label", host.t(key));
+    b.title = host.t(key);
+    b.innerHTML = ICONS[act] || "";
+    ctrl.appendChild(b);
+    return b;
+  };
+  const micB = mk("mic", "call.mic");
+  const soundB = mk("sound", "call.sound", "voice-sound");
+  const nextB = mk("next", "call.next", "next");
+  const stopB = mk("stop", "call.stop", "stop");
+  soundB.hidden = true;
+  soundB.addEventListener("click", () => {
+    if (!remoteAudio) return;
+    remoteAudio.muted = false;
+    soundB.hidden = true;
+    remoteAudio.play().catch(() => {
+      if (!remoteAudio) return;
+      remoteAudio.muted = true;
+      soundB.hidden = false;
+    });
+  });
+  const setPressed = (b: HTMLButtonElement, on: boolean) => {
+    b.classList.toggle("off", !on);
+    b.setAttribute("aria-pressed", String(on));
+  };
+  micB.addEventListener("click", () => {
+    const tr = stream?.getAudioTracks()[0];
+    if (!tr) return;
+    micOn = !micOn;
+    tr.enabled = micOn;
+    micB.innerHTML = ICONS[micOn ? "mic" : "micOff"];
+    setPressed(micB, micOn);
+  });
+  nextB.addEventListener("click", () => host.next());
+  stopB.addEventListener("click", () => { stop(); host.leave(); });
+  setPressed(micB, true);
+  wrap.append(avatar, title, wait, audio, ctrl);
+  chatView.insertBefore(wrap, messages);
+  stage = wrap;
+  waitEl = wait;
+  remoteAudio = audio;
+  soundBtn = soundB;
+  document.body.classList.add("voice-on");
+}
+function stop(): void {
+  finishModal(false);
+  closePeer();
+  stopLocal();
+  if (stage) {
+    stage.remove();
+    stage = null;
+  }
+  waitEl = null;
+  remoteAudio = null;
+  soundBtn = null;
+  pending = new Map();
+  document.body.classList.remove("voice-on");
+}
+function closePeer(): void {
+  if (connectTimer) {
+    window.clearTimeout(connectTimer);
+    connectTimer = 0;
+  }
+  peerInit = null;
+  if (pc) {
+    pc.onconnectionstatechange = null;
+    pc.oniceconnectionstatechange = null;
+    pc.ontrack = null;
+    try { pc.close(); } catch { /* ignore */ }
+    pc = null;
+  }
+  if (remoteAudio) {
+    remoteAudio.srcObject = null;
+    remoteAudio.muted = false;
+  }
+  if (soundBtn) soundBtn.hidden = true;
+  if (stage) stage.classList.remove("live");
+  pending.clear();
+  signalChain = Promise.resolve();
+}
+function gatherIce(p: RTCPeerConnection): Promise<void> {
+  return new Promise((resolve) => {
+    if (p.iceGatheringState === "complete") { resolve(); return; }
+    const done = () => {
+      p.removeEventListener("icegatheringstatechange", onChange);
+      window.clearTimeout(t);
+      resolve();
+    };
+    const onChange = () => { if (p.iceGatheringState === "complete") done(); };
+    const t = window.setTimeout(done, 4500);
+    p.addEventListener("icegatheringstatechange", onChange);
+  });
+}
+async function sendSignal(payload: unknown, pairId: string, key: CryptoKey): Promise<void> {
+  const sid = hexId();
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const plain = new TextEncoder().encode(JSON.stringify(payload));
+  const aad = new TextEncoder().encode(pairId + sid);
+  const ct = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv, additionalData: aad }, key, plain));
+  const chunks = Math.ceil(ct.length / CHUNK);
+  if (chunks < 1 || chunks > 32) throw new Error("signal too large");
+  if (!host.wsSend({ type: "rtc_start", id: sid, chunks, iv: b64(iv) })) throw new Error("ws closed");
+  for (let i = 0; i < chunks; i++) {
+    const part = ct.slice(i * CHUNK, (i + 1) * CHUNK);
+    if (!host.wsSend({ type: "rtc_chunk", id: sid, seq: i, data: b64(part) })) throw new Error("ws closed");
+  }
+  host.wsSend({ type: "rtc_end", id: sid });
+}
+async function beginPeer(pairId: string, key: CryptoKey, myPub: string, peerPub: string | null): Promise<void> {
+  if (!stream) return;
+  closePeer();
+  let servers: RTCIceServer[];
+  try {
+    servers = await getIce();
+  } catch {
+    host.toast(host.t("call.unavailable"));
+    showWait(host.t("call.unavailable"));
+    return;
+  }
+  const st = host.state();
+  if (!st.paired || st.pairId !== pairId || !st.sessionKey) return;
+  const p = new RTCPeerConnection({ iceServers: servers, iceTransportPolicy: "relay" });
+  pc = p;
+  for (const tr of stream.getTracks()) p.addTrack(tr, stream);
+  p.ontrack = (ev) => {
+    if (!remoteAudio) return;
+    const [ms] = ev.streams;
+    if (ms) remoteAudio.srcObject = ms;
+    showLive();
+  };
+  p.onconnectionstatechange = () => {
+    if (p !== pc) return;
+    if (p.connectionState === "connected") {
+      if (connectTimer) { window.clearTimeout(connectTimer); connectTimer = 0; }
+      showLive();
+    } else if (p.connectionState === "failed" || p.connectionState === "closed") {
+      closePeer();
+      if (armed) showWait(host.t("call.failed"));
+    }
+  };
+  p.oniceconnectionstatechange = () => {
+    if (p !== pc) return;
+    if (p.iceConnectionState === "failed") {
+      closePeer();
+      if (armed) showWait(host.t("call.failed"));
+    }
+  };
+  showWait(host.t("call.connecting"));
+  const initiator = !!peerPub && myPub < peerPub;
+  connectTimer = window.setTimeout(() => {
+    if (p === pc && p.connectionState !== "connected") {
+      closePeer();
+      if (armed) showWait(host.t("call.failed"));
+    }
+  }, 20000);
+  if (initiator) {
+    try {
+      const offer = await p.createOffer();
+      await p.setLocalDescription(offer);
+      await gatherIce(p);
+      if (p !== pc) return;
+      const sdp = p.localDescription?.sdp || "";
+      if (sdp) await sendSignal({ t: "offer", sdp }, pairId, key);
+    } catch {
+      if (p === pc) {
+        closePeer();
+        if (armed) showWait(host.t("call.failed"));
+      }
+    }
+  }
+}
+async function handleSignal(sig: any): Promise<void> {
+  if (!sig || (sig.t !== "offer" && sig.t !== "answer") || typeof sig.sdp !== "string") return;
+  let p = pc;
+  if (!p) {
+    if (peerInit) await peerInit;
+    p = pc;
+  }
+  if (!p) {
+    const st = host.state();
+    if (!st.paired || !st.sessionKey) return;
+    peerInit = beginPeer(st.pairId, st.sessionKey, st.myPub, st.peerPub);
+    await peerInit;
+    p = pc;
+  }
+  if (!p) return;
+  try {
+    if (sig.t === "offer") {
+      await p.setRemoteDescription({ type: "offer", sdp: sig.sdp });
+      const answer = await p.createAnswer();
+      await p.setLocalDescription(answer);
+      await gatherIce(p);
+      if (p !== pc) return;
+      const st = host.state();
+      if (!st.sessionKey) return;
+      const sdp = p.localDescription?.sdp || "";
+      if (sdp) await sendSignal({ t: "answer", sdp }, st.pairId, st.sessionKey);
+    } else {
+      await p.setRemoteDescription({ type: "answer", sdp: sig.sdp });
+    }
+  } catch {
+    if (p === pc) {
+      closePeer();
+      if (armed) showWait(host.t("call.failed"));
+    }
+  }
+}
+function onSecure(): void {
+  if (!armed || !stream) return;
+  const st = host.state();
+  if (!st.paired || !st.sessionKey) return;
+  ensureStyles();
+  createStage();
+  peerInit = beginPeer(st.pairId, st.sessionKey, st.myPub, st.peerPub).catch(() => {
+    if (armed) showWait(host.t("call.failed"));
+  });
+}
+function onSearching(): void {
+  ensureStyles();
+  if (!stream) return;
+  createStage();
+  closePeer();
+  showWait(host.t("call.searching"));
+}
+function onPartnerLeft(): void {
+  if (!stream) return;
+  createStage();
+  closePeer();
+  showWait(host.t("call.stranger_left"));
+}
+function handleFrame(msg: any): void {
+  const type = msg?.type;
+  if (type === "rtc_start") {
+    const id = typeof msg.id === "string" ? msg.id : "";
+    const chunks = Number(msg.chunks);
+    if (!/^[0-9a-fA-F]{16}$/.test(id) || !Number.isInteger(chunks) || chunks < 1 || chunks > 32 || pending.has(id)) return;
+    let iv: Uint8Array;
+    try { iv = unb64(String(msg.iv || "")); } catch { return; }
+    if (iv.length !== 12) return;
+    const timer = window.setTimeout(() => pending.delete(id), 10000);
+    pending.set(id, { chunks, iv, parts: new Array(chunks).fill(null), got: 0, bytes: 0, timer });
+  } else if (type === "rtc_chunk") {
+    const t = pending.get(typeof msg.id === "string" ? msg.id : "");
+    const seq = Number(msg.seq);
+    if (!t || !Number.isInteger(seq) || seq < 0 || seq >= t.chunks || t.parts[seq]) return;
+    let data: Uint8Array;
+    try { data = unb64(typeof msg.data === "string" ? msg.data : ""); } catch { return; }
+    if (!data.length || t.bytes + data.length > 32 << 10) return;
+    t.bytes += data.length;
+    t.parts[seq] = data;
+    t.got++;
+  } else if (type === "rtc_end") {
+    const id = typeof msg.id === "string" ? msg.id : "";
+    const t = pending.get(id);
+    if (!t || t.got !== t.chunks) return;
+    window.clearTimeout(t.timer);
+    pending.delete(id);
+    const pairId = host.state().pairId;
+    const key = host.state().sessionKey;
+    if (!key || !pairId) return;
+    const total = t.parts.reduce((n, p) => n + (p ? p.length : 0), 0);
+    const merged = new Uint8Array(total);
+    let off = 0;
+    for (const part of t.parts) {
+      if (!part) return;
+      merged.set(part, off);
+      off += part.length;
+    }
+    const aad = new TextEncoder().encode(pairId + id);
+    signalChain = signalChain.then(async () => {
+      const st = host.state();
+      if (!st.sessionKey || st.pairId !== pairId) return;
+      const raw = await crypto.subtle.decrypt({ name: "AES-GCM", iv: t.iv, additionalData: aad }, st.sessionKey, merged);
+      const sig = JSON.parse(new TextDecoder().decode(raw));
+      await handleSignal(sig);
+    }).catch(() => {
+      host.toast(host.t("call.failed"));
+      if (armed && stage) showWait(host.t("call.failed"));
+    });
+  }
+}
+function wireButton(): void {
+  if (wired) return;
+  const start = document.getElementById("start");
+  if (!start) return;
+  wired = true;
+  let btn = document.getElementById("voice-start") as HTMLButtonElement | null;
+  if (!btn) {
+    btn = el("button", "voice-cta");
+    btn.id = "voice-start";
+    btn.type = "button";
+    btn.textContent = host.t("call.night");
+    start.after(btn);
+  }
+  btn.addEventListener("click", () => void (async () => {
+    if (starting) return;
+    starting = true;
+    try {
+      if (await prepare()) host.startVoice();
+    } finally {
+      starting = false;
+    }
+  })());
+}
+export function initVoiceCall(h: VoiceHost): VoiceCallApi {
+  host = h;
+  ensureStyles();
+  wireButton();
+  return { prepare, onSearching, onSecure, onPartnerLeft, handleFrame, stop };
+}
+(window as any).KahalVoiceCall = { initVoiceCall };

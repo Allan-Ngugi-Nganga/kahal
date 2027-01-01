@@ -5,6 +5,11 @@ type Api = {
   react(id: string, emoji: string): void;
 };
 const api = () => (window as any).KahalChatUI as Api | undefined;
+function tr(key: string, fallback: string): string {
+  const dict = ((window as any).KAHAL_I18N || {}) as Record<string, Record<string, string>>;
+  const l = (document.documentElement.lang || "en").slice(0, 2).toLowerCase();
+  return dict[l]?.[key] ?? dict.en?.[key] ?? fallback;
+}
 const QUICK = ["👍", "❤️", "😂", "😮", "😢", "🙏"];
 const SETS: Record<string, string[]> = {
   "😀": ["😀", "😃", "😄", "😁", "😆", "😅", "😂", "🤣", "😊", "😇", "🙂", "😉", "😍", "🥰", "😘", "😋", "😜", "🤪", "🤨", "🧐", "🤓", "😎", "🥳", "😏", "😒", "😞", "😔", "😟", "😕", "🙁", "😣", "😖", "😫", "😩", "🥺", "😢", "😭", "😤", "😠", "😡", "🤯", "😳", "🥵", "🥶", "😱", "😨", "😰", "😥", "🤗", "🤔", "🤐", "😬", "🙄", "😴", "🤤", "😪", "😵", "🤒"],
@@ -23,7 +28,7 @@ function ensureStyles(): void {
   const l = document.createElement("link");
   l.id = "chatui-css";
   l.rel = "stylesheet";
-  l.href = "/static/chatui.css?v=0.4.24";
+  l.href = "/static/chatui.css?v=0.4.25";
   document.head.appendChild(l);
 }
 function closePicker(): void {
@@ -169,11 +174,6 @@ function initAgeGate(): void {
   let stored = false;
   try { stored = sessionStorage.getItem(KEY) === "1"; } catch { /* private mode */ }
   if (stored) return;
-  const tr = (key: string, fallback: string): string => {
-    const dict = ((window as any).KAHAL_I18N || {}) as Record<string, Record<string, string>>;
-    const l = (document.documentElement.lang || "en").slice(0, 2).toLowerCase();
-    return dict[l]?.[key] ?? dict.en?.[key] ?? fallback;
-  };
   const box = document.createElement("div");
   box.className = "age-modal";
   box.hidden = true;
@@ -209,7 +209,7 @@ function initAgeGate(): void {
     if (ev.key === "Escape" && !box.hidden) close();
   };
   const handler = (ev: MouseEvent) => {
-    const target = (ev.target as Element | null)?.closest?.("#start, #video-start") as HTMLButtonElement | null;
+    const target = (ev.target as Element | null)?.closest?.(".mode-start, #start, #video-start") as HTMLButtonElement | null;
     if (!target || target.disabled) return;
     let done = false;
     try { done = sessionStorage.getItem(KEY) === "1"; } catch { /* ignore */ }
@@ -238,11 +238,88 @@ function initAgeGate(): void {
   document.addEventListener("keydown", onKey);
 }
 
+function initModeSwitch(): void {
+  const actions = document.querySelector(".hero-actions");
+  if (!actions || document.getElementById("mode-start")) return;
+  type Mode = "text" | "voice" | "video";
+  let current: Mode = "text";
+  const sw = document.createElement("div");
+  sw.className = "mode-switch";
+  sw.setAttribute("role", "tablist");
+  sw.setAttribute("aria-label", tr("mode.label", "Chat mode"));
+  const slider = document.createElement("span");
+  slider.className = "mode-slider";
+  slider.setAttribute("aria-hidden", "true");
+  sw.appendChild(slider);
+  const modes: [Mode, string, string][] = [
+    ["text", tr("mode.text", "Text"), tr("mode.start_text", "Start text chat")],
+    ["voice", tr("mode.voice", "Voice"), tr("mode.start_voice", "Start voice call")],
+    ["video", tr("mode.video", "Video"), tr("mode.start_video", "Start video chat")],
+  ];
+  const buttons: HTMLButtonElement[] = [];
+  const start = document.createElement("button");
+  start.type = "button";
+  start.className = "primary mode-start";
+  start.id = "mode-start";
+  const select = (m: Mode): void => {
+    current = m;
+    const i = modes.findIndex((x) => x[0] === m);
+    buttons.forEach((b) => {
+      const on = b.dataset.mode === m;
+      b.setAttribute("aria-selected", String(on));
+      b.tabIndex = on ? 0 : -1;
+    });
+    slider.style.transform = `translateX(${i * 100}%)`;
+    start.textContent = modes[i][2];
+  };
+  for (const [m, label] of modes) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "mode-opt";
+    b.dataset.mode = m;
+    b.setAttribute("role", "tab");
+    b.textContent = label;
+    b.addEventListener("click", () => select(m));
+    sw.appendChild(b);
+    buttons.push(b);
+  }
+  sw.addEventListener("keydown", (ev) => {
+    if (ev.key !== "ArrowRight" && ev.key !== "ArrowLeft") return;
+    ev.preventDefault();
+    const i = modes.findIndex((x) => x[0] === current);
+    const next = (i + (ev.key === "ArrowRight" ? 1 : modes.length - 1)) % modes.length;
+    const cand = buttons[next];
+    if (cand && !cand.hidden && !cand.disabled) { select(modes[next][0]); cand.focus(); }
+  });
+  start.addEventListener("click", () => {
+    const srcId = current === "text" ? "start" : current === "voice" ? "voice-start" : "video-start";
+    const src = document.getElementById(srcId) as HTMLButtonElement | null;
+    if (src && !src.disabled) src.click();
+  });
+  actions.append(sw, start);
+  select("text");
+  const sources = actions.querySelector(".mode-sources");
+  const sync = (): void => {
+    const vsrc = document.getElementById("video-start") as HTMLButtonElement | null;
+    const vb = buttons.find((b) => b.dataset.mode === "video");
+    if (!vb) return;
+    vb.hidden = !vsrc || vsrc.hidden;
+    vb.disabled = !vsrc || vsrc.disabled;
+    if (vsrc?.title) vb.title = vsrc.title;
+    if (current === "video" && vb.disabled) select("text");
+  };
+  if (sources && typeof MutationObserver !== "undefined") {
+    new MutationObserver(sync).observe(sources, { childList: true, subtree: true, attributes: true, attributeFilter: ["disabled", "hidden", "title"] });
+  }
+  sync();
+}
+
 function init(): void {
   ensureStyles();
   const messagesEl = document.getElementById("messages");
   if (!messagesEl) return;
   initAgeGate();
+  initModeSwitch();
   initComposer();
   document.addEventListener("pointerdown", (ev) => {
     if (!panel) return;
