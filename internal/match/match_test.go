@@ -101,7 +101,7 @@ func TestPairingWithholdsCountryAndDistance(t *testing.T) {
 	}
 }
 
-func TestRevealAfterThreeMessagesFromEach(t *testing.T) {
+func TestTextPairNeverSendsCountry(t *testing.T) {
 	m := New()
 	a, b := newFake(1, "KE", "sa"), newFake(2, "US", "sb")
 	m.Connect(a)
@@ -109,40 +109,16 @@ func TestRevealAfterThreeMessagesFromEach(t *testing.T) {
 	pair(t, m, a, b)
 	iv := base64.StdEncoding.EncodeToString([]byte("0123456789ab"))
 	ct := base64.StdEncoding.EncodeToString([]byte("cipher"))
-	// A sends two, B sends three: both thresholds are not met yet.
-	for i := 0; i < 2; i++ {
+	for i := 0; i < 5; i++ {
 		if err := m.RelayMsg(a.id, iv, ct); err != nil {
 			t.Fatal(err)
 		}
 		b.next(t, "msg")
-	}
-	for i := 0; i < 3; i++ {
 		if err := m.RelayMsg(b.id, iv, ct); err != nil {
 			t.Fatal(err)
 		}
 		a.next(t, "msg")
 	}
-	a.none(t, 15*time.Millisecond)
-	b.none(t, 15*time.Millisecond)
-	// A's third message triggers the reveal for both sides, exactly once.
-	if err := m.RelayMsg(a.id, iv, ct); err != nil {
-		t.Fatal(err)
-	}
-	if got := b.next(t, "msg"); got["data"] != ct {
-		t.Fatalf("msg = %v", got)
-	}
-	ar := a.next(t, "reveal")
-	br := b.next(t, "reveal")
-	if ar["peer_country"] != "US" || br["peer_country"] != "KE" {
-		t.Fatalf("reveal countries: %v / %v", ar, br)
-	}
-	if d, ok := ar["distance_km"].(float64); !ok || d < 5000 || d > 20000 {
-		t.Fatalf("reveal distance = %v", ar["distance_km"])
-	}
-	if err := m.RelayMsg(a.id, iv, ct); err != nil {
-		t.Fatal(err)
-	}
-	b.next(t, "msg")
 	a.none(t, 15*time.Millisecond)
 	b.none(t, 15*time.Millisecond)
 }

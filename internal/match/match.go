@@ -19,18 +19,17 @@ import (
 )
 
 const (
-	BanDuration         = 15 * time.Minute
-	MaxCiphertextBytes  = 1024
-	MaxKeyBytes         = 2048
-	MaxIVBytes          = 32
-	MaxVoiceChunks      = 12
-	MaxVoiceDurationMS  = 31000
-	MaxVoiceBytes       = 80 << 10
-	MaxVoiceNotesPair   = 20
-	VoiceNoteRate       = 10 * time.Second
-	MaxTextForVoice     = 3
-	RevealAfterMessages = 3
-	SkipCooldown        = 10 * time.Second
+	BanDuration        = 15 * time.Minute
+	MaxCiphertextBytes = 1024
+	MaxKeyBytes        = 2048
+	MaxIVBytes         = 32
+	MaxVoiceChunks     = 12
+	MaxVoiceDurationMS = 31000
+	MaxVoiceBytes      = 80 << 10
+	MaxVoiceNotesPair  = 20
+	VoiceNoteRate      = 10 * time.Second
+	MaxTextForVoice    = 3
+	SkipCooldown       = 10 * time.Second
 	// WebRTC signalling is an opaque encrypted blob exchanged before media
 	// starts. It is smaller than a voice note but has its own chunk budget.
 	MaxSignalBytes  = 32 << 10
@@ -112,7 +111,6 @@ type Pair struct {
 	Msgs    int
 
 	TextA, TextB   int
-	revealSent     bool
 	VoiceA, VoiceB bool
 	VoiceEnabled   bool
 	voiceReadySent bool
@@ -582,8 +580,7 @@ func (m *Matchmaker) createPairLocked(a, b Peer, mode string) {
 	m.pairByPeer[b.ID()] = pair
 	m.recordRecentLocked(a, b)
 
-	// Do not send either side's country (or the derived distance) at match
-	// start. It is revealed only after both peers have sent a few messages.
+	// Do not send either side's country (or the derived distance), ever.
 	matched := map[string]any{"type": "matched", "pair_id": pair.ID}
 	if mode == "video" || mode == "voice" {
 		matched["mode"] = mode
@@ -719,13 +716,6 @@ func (m *Matchmaker) RelayMsg(id uint64, ivB64, ciphertextB64 string) error {
 				pair.voiceReadySent = true
 				send(pair.A, map[string]any{"type": "voice_ready"})
 				send(pair.B, map[string]any{"type": "voice_ready"})
-			}
-			if !pair.revealSent && !pair.Video && !pair.Voice && pair.TextA >= RevealAfterMessages && pair.TextB >= RevealAfterMessages {
-				pair.revealSent = true
-				ca, cb := country(pair.A), country(pair.B)
-				dist := math.Round(DistanceKm(ca, cb)*10) / 10
-				send(pair.A, map[string]any{"type": "reveal", "peer_country": cb, "distance_km": dist})
-				send(pair.B, map[string]any{"type": "reveal", "peer_country": ca, "distance_km": dist})
 			}
 		}
 		m.relayed.Add(1)

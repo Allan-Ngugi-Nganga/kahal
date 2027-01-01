@@ -36,7 +36,6 @@ type Lang = "en" | "es" | "pt" | "fr" | "de" | "ja" | "ar" | "zh";
 
 const LANG_CODES: Lang[] = ["en", "es", "pt", "fr", "de", "ja", "ar", "zh"];
 const SKIP_COOLDOWN_MS = 10000;
-const ICEBREAKERS = (((window as any).KAHAL_ICEBREAKERS || []) as string[]);
 const I18N = ((window as any).KAHAL_I18N || {}) as Record<string, Record<string, string>>;
 let lang: Lang = "en";
 function t(key: string): string { return I18N[lang]?.[key] ?? I18N.en?.[key] ?? key; }
@@ -134,8 +133,6 @@ let matchActive = false;
 let revealed = false;
 let matchCounted = false;
 let receivedAny = false;
-let icebreaker = "";
-let icebreakerPos = 0;
 let skipCooldownTimer = 0;
 let passport: PassportData = loadPassport();
 let topCountries: TopCountry[] = [];
@@ -176,18 +173,6 @@ function flagEmoji(code: string): string {
 function countryName(code: string): string {
   if (code.toUpperCase() === "XX") return t("chat.earth");
   try { return regionNames?.of(code.toUpperCase()) || code; } catch { return code; }
-}
-function pickIcebreaker(pair: string): string {
-  let h = 0;
-  for (let i = 0; i < pair.length; i++) h = (h * 31 + pair.charCodeAt(i)) >>> 0;
-  icebreakerPos = h % ICEBREAKERS.length;
-  return ICEBREAKERS[icebreakerPos] || "";
-}
-function nextIcebreaker(): void {
-  if (ICEBREAKERS.length < 2) return;
-  icebreakerPos = (icebreakerPos + 1) % ICEBREAKERS.length;
-  icebreaker = ICEBREAKERS[icebreakerPos] || "";
-  renderMessages();
 }
 function paintVibes(list: TopCountry[]): void {
   topCountries = Array.isArray(list) ? list : [];
@@ -566,7 +551,6 @@ function startSearchState(): void {
   revealed = false;
   matchCounted = false;
   receivedAny = false;
-  icebreaker = "";
   distanceKm = 0;
   pairId = "";
   messages = [];
@@ -609,7 +593,6 @@ function showPartnerLeft(messagesCount = 0): void {
   partnerTyping = false;
   revealed = false;
   receivedAny = false;
-  icebreaker = "";
   peerCountry = "XX";
   distanceKm = 0;
   clearCrypto();
@@ -650,7 +633,6 @@ async function startMatch(msg: any): Promise<void> {
   revealed = false;
   matchCounted = false;
   receivedAny = false;
-  icebreaker = pickIcebreaker(pairId);
   matchStart = Date.now();
   matchActive = true;
   setComposerEnabled(false);
@@ -1077,7 +1059,7 @@ function loadSharePassport(): Promise<void> {
     const existing = (window as any).KahalSharePassport;
     if (existing) { resolve(); return; }
     const s = document.createElement("script");
-    s.src = "/static/sharepassport.js?v=0.4.47";
+    s.src = "/static/sharepassport.js?v=0.4.48";
     s.onload = () => resolve();
     s.onerror = () => reject(new Error("share script"));
     document.head.appendChild(s);
