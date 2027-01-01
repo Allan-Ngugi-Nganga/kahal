@@ -1,7 +1,7 @@
 /* Static interface translations. Chat messages are never translated or sent here. */
 window.KAHAL_I18N = {
   en: {
-    "age.title": "Are you 18 or older?", "age.copy": "This is an adults-only space. You must be 18 or older to chat.", "age.yes": "Yes, I'm 18+", "age.no": "No",
+    "age.title": "Are you 18 or older?", "age.copy": "This is an adults-only space. You must be 18 or older to chat.", "age.yes": "Yes, I'm 18+", "age.no": "No, I'm under 18",
     "video.night": "Video chat",
     "video.opens": "Video chat · opens {time} EAT",
     "video.hours": "Video chat · {start}-{end} {tz}",
@@ -65,7 +65,7 @@ window.KAHAL_I18N = {
     "common.close": "Close", "share.title": "Kahal", "share.text": "Talk to a stranger. End-to-end encrypted."
   },
   es: {
-    "age.title": "¿Tienes 18 años o más?", "age.copy": "Este es un espacio solo para adultos. Debes tener 18 años o más para chatear.", "age.yes": "Sí, tengo 18+", "age.no": "No",
+    "age.title": "¿Tienes 18 años o más?", "age.copy": "Este es un espacio solo para adultos. Debes tener 18 años o más para chatear.", "age.yes": "Sí, tengo 18+", "age.no": "No, soy menor de 18",
     "chat.same_country": "Mismo país",
     "chat.you": "Tú",
     "chat.react": "Reaccionar",
@@ -105,7 +105,7 @@ window.KAHAL_I18N = {
     "common.close": "Cerrar", "share.title": "Kahal", "share.text": "Habla con un desconocido. Cifrado de extremo a extremo."
   },
   pt: {
-    "age.title": "Você tem 18 anos ou mais?", "age.copy": "Este é um espaço apenas para adultos. Você deve ter 18 anos ou mais para conversar.", "age.yes": "Sim, tenho 18+", "age.no": "Não",
+    "age.title": "Você tem 18 anos ou mais?", "age.copy": "Este é um espaço apenas para adultos. Você deve ter 18 anos ou mais para conversar.", "age.yes": "Sim, tenho 18+", "age.no": "Não, tenho menos de 18",
     "chat.same_country": "Mesmo país",
     "chat.you": "Você",
     "chat.react": "Reagir",
@@ -145,7 +145,7 @@ window.KAHAL_I18N = {
     "common.close": "Fechar", "share.title": "Kahal", "share.text": "Fale com um estranho. Encriptado ponto a ponto."
   },
   fr: {
-    "age.title": "Avez-vous 18 ans ou plus ?", "age.copy": "Cet espace est réservé aux adultes. Vous devez avoir 18 ans ou plus pour discuter.", "age.yes": "Oui, j'ai 18 ans ou plus", "age.no": "Non",
+    "age.title": "Avez-vous 18 ans ou plus ?", "age.copy": "Cet espace est réservé aux adultes. Vous devez avoir 18 ans ou plus pour discuter.", "age.yes": "Oui, j'ai 18 ans ou plus", "age.no": "Non, j'ai moins de 18 ans",
     "chat.same_country": "Même pays",
     "chat.you": "Vous",
     "chat.react": "Réagir",
@@ -185,7 +185,7 @@ window.KAHAL_I18N = {
     "common.close": "Fermer", "share.title": "Kahal", "share.text": "Parlez à un inconnu. Chiffré de bout en bout."
   },
   de: {
-    "age.title": "Bist du 18 Jahre oder älter?", "age.copy": "Dies ist ein Ort nur für Erwachsene. Du musst 18 Jahre oder älter sein, um zu chatten.", "age.yes": "Ja, ich bin 18+", "age.no": "Nein",
+    "age.title": "Bist du 18 Jahre oder älter?", "age.copy": "Dies ist ein Ort nur für Erwachsene. Du musst 18 Jahre oder älter sein, um zu chatten.", "age.yes": "Ja, ich bin 18+", "age.no": "Nein, ich bin unter 18",
     "chat.same_country": "Gleiches Land",
     "chat.you": "Du",
     "chat.react": "Reagieren",
@@ -225,7 +225,7 @@ window.KAHAL_I18N = {
     "common.close": "Schließen", "share.title": "Kahal", "share.text": "Sprich mit einem Fremden. Ende-zu-Ende verschlüsselt."
   },
   ja: {
-    "age.title": "18歳以上ですか？", "age.copy": "ここは成人専用の場所です。チャットするには18歳以上である必要があります。", "age.yes": "はい、18歳以上です", "age.no": "いいえ",
+    "age.title": "18歳以上ですか？", "age.copy": "ここは成人専用の場所です。チャットするには18歳以上である必要があります。", "age.yes": "はい、18歳以上です", "age.no": "いいえ、18歳未満です",
     "chat.same_country": "同じ国",
     "chat.you": "あなた",
     "chat.react": "リアクション",
@@ -265,7 +265,7 @@ window.KAHAL_I18N = {
     "common.close": "閉じる", "share.title": "Kahal", "share.text": "知らない人と話す。エンドツーエンド暗号化。"
   },
   ar: {
-    "age.title": "هل عمرك 18 سنة أو أكثر؟", "age.copy": "هذه مساحة للبالغين فقط. يجب أن يكون عمرك 18 سنة أو أكثر للدردشة.", "age.yes": "نعم، عمري 18+", "age.no": "لا",
+    "age.title": "هل عمرك 18 سنة أو أكثر؟", "age.copy": "هذه مساحة للبالغين فقط. يجب أن يكون عمرك 18 سنة أو أكثر للدردشة.", "age.yes": "نعم، عمري 18+", "age.no": "لا، عمري أقل من 18",
     "chat.same_country": "نفس البلد",
     "chat.you": "أنت",
     "chat.react": "تفاعل",
@@ -305,7 +305,7 @@ window.KAHAL_I18N = {
     "common.close": "إغلاق", "share.title": "Kahal", "share.text": "تحدث إلى شخص غريب. مشفر من الطرف إلى الطرف."
   },
   zh: {
-    "age.title": "你满18岁了吗？", "age.copy": "这里是成人空间。你必须年满18岁才能聊天。", "age.yes": "是的，我已满18岁", "age.no": "不",
+    "age.title": "你满18岁了吗？", "age.copy": "这里是成人空间。你必须年满18岁才能聊天。", "age.yes": "是的，我已满18岁", "age.no": "不，我未满18岁",
     "chat.same_country": "同一个国家",
     "chat.you": "你",
     "chat.react": "表情回应",
