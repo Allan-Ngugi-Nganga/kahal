@@ -75,7 +75,7 @@ function ensureStyles(): void {
   const l = document.createElement("link");
   l.id = "video-css";
   l.rel = "stylesheet";
-  l.href = "/static/video.css?v=0.4.44";
+  l.href = "/static/video.css?v=0.4.45";
   document.head.appendChild(l);
 }
 function b64(bytes: Uint8Array): string {
@@ -305,7 +305,78 @@ function createStage(): void {
   local.srcObject = stream;
   local.title = host.t("video.swap");
   local.setAttribute("aria-label", host.t("video.swap"));
-  local.addEventListener("click", () => wrap.classList.toggle("swapped"));
+  local.dataset.corner = "br";
+  remote.dataset.corner = "br";
+  let suppressClick = false;
+  local.addEventListener("click", () => {
+    if (suppressClick) return;
+    wrap.classList.toggle("swapped");
+  });
+  remote.addEventListener("click", () => {
+    if (suppressClick || !wrap.classList.contains("swapped")) return;
+    wrap.classList.toggle("swapped");
+  });
+  const pipDraggable = (target: HTMLElement): void => {
+    let active = false;
+    let moved = false;
+    let sx = 0;
+    let sy = 0;
+    let ox = 0;
+    let oy = 0;
+    const isSmall = () => (target === local ? !wrap.classList.contains("swapped") : wrap.classList.contains("swapped"));
+    target.addEventListener("pointerdown", (ev: PointerEvent) => {
+      if (!isSmall() || ev.button !== 0) return;
+      const r = target.getBoundingClientRect();
+      active = true;
+      moved = false;
+      sx = ev.clientX;
+      sy = ev.clientY;
+      ox = ev.clientX - r.left;
+      oy = ev.clientY - r.top;
+      target.setPointerCapture(ev.pointerId);
+      target.classList.add("dragging");
+    });
+    target.addEventListener("pointermove", (ev: PointerEvent) => {
+      if (!active) return;
+      if (!moved && Math.hypot(ev.clientX - sx, ev.clientY - sy) < 6) return;
+      moved = true;
+      const box = wrap.getBoundingClientRect();
+      const r = target.getBoundingClientRect();
+      const x = Math.max(0, Math.min(box.width - r.width, ev.clientX - box.left - ox));
+      const y = Math.max(0, Math.min(box.height - r.height, ev.clientY - box.top - oy));
+      target.style.left = x + "px";
+      target.style.top = y + "px";
+      target.style.right = "auto";
+      target.style.bottom = "auto";
+      target.style.width = r.width + "px";
+      target.style.height = r.height + "px";
+    });
+    const end = (ev: PointerEvent) => {
+      if (!active) return;
+      active = false;
+      target.classList.remove("dragging");
+      if (target.hasPointerCapture(ev.pointerId)) target.releasePointerCapture(ev.pointerId);
+      if (!moved) return;
+      const box = wrap.getBoundingClientRect();
+      const r = target.getBoundingClientRect();
+      const cx = r.left + r.width / 2 - box.left;
+      const cy = r.top + r.height / 2 - box.top;
+      target.dataset.corner = (cy < box.height / 2 ? "t" : "b") + (cx < box.width / 2 ? "l" : "r");
+      target.style.left = "";
+      target.style.top = "";
+      target.style.right = "";
+      target.style.bottom = "";
+      target.style.width = "";
+      target.style.height = "";
+      suppressClick = true;
+      window.setTimeout(() => { suppressClick = false; }, 80);
+      ev.preventDefault();
+    };
+    target.addEventListener("pointerup", end);
+    target.addEventListener("pointercancel", end);
+  };
+  pipDraggable(local);
+  pipDraggable(remote);
   const ctrl = el("div", "video-ctrl");
   const pill = el("div", "ctl-pill");
   ctrl.appendChild(pill);
