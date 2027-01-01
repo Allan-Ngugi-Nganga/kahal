@@ -1,4 +1,4 @@
-@font-face{font-family:Inter;font-style:normal;font-weight:100 900;font-display:swap;src:url(/static/inter.woff2?v=0.4.45) format("woff2")}
+@font-face{font-family:Inter;font-style:normal;font-weight:100 900;font-display:swap;src:url(/static/inter.woff2?v=0.4.46) format("woff2")}
 .landing{position:relative;inset:auto;height:auto;min-height:100dvh;overflow:visible}
 html,body{height:auto;min-height:100%;overflow-x:hidden;overflow-y:auto}
 body.in-chat{height:100dvh;overflow:hidden}
@@ -48,7 +48,17 @@ body.content-page a:hover{color:#fff}
 .post-item time,.post-meta time{color:var(--muted);font-size:13px}
 .post-item p{margin:8px 0 0;color:var(--muted)}
 .empty-state{color:var(--muted);margin:36px 0}
-.seo-faq{position:relative;z-index:2;background:var(--bg);color:var(--text);padding:64px 20px 84px;border-top:1px solid var(--border);text-align:left}
+.how{position:relative;z-index:2;background:var(--bg);color:var(--text);padding:56px 20px 8px}
+.how-in{max-width:860px;margin:0 auto}
+.how-kicker{margin:0 0 8px;font:600 11px/1 Inter,system-ui,sans-serif;letter-spacing:.14em;text-transform:uppercase;color:var(--muted)}
+.how-title{margin:0 0 22px;font-size:clamp(26px,4vw,34px);line-height:1.15;letter-spacing:-.03em}
+.how-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.how-card{background:var(--frame);border:1px solid var(--border);border-radius:16px;padding:18px}
+.how-num{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;border-radius:999px;border:1px solid var(--border);font:700 10px/1 Inter,system-ui,sans-serif;color:var(--muted);margin-bottom:14px}
+.how-card h3{margin:0 0 6px;font-size:16px;line-height:1.3;font-weight:600}
+.how-card p{margin:0;font-size:14px;line-height:1.55;color:var(--muted)}
+@media(max-width:680px){.how{padding:40px 18px 4px}.how-grid{grid-template-columns:1fr}}
+.seo-faq{position:relative;z-index:2;background:var(--bg);color:var(--text);padding:36px 20px 64px;border-top:1px solid var(--border);text-align:left}
 .seo-faq-in{max-width:700px;margin:0 auto}
 .seo-faq h2{font-size:24px;line-height:1.2;letter-spacing:-.02em;margin:0 0 18px}
 .seo-faq-list{display:flex;flex-direction:column;gap:10px}
