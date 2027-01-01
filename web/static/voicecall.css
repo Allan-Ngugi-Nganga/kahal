@@ -17,7 +17,11 @@
 .voice-wait[hidden]{display:none}
 .voice-stage.live .voice-wait{display:none}
 .voice-remote{display:none}
-.voice-ctrl{position:absolute;left:0;right:0;bottom:0;z-index:4;display:flex;gap:10px;justify-content:center;align-items:center;padding:20px 12px calc(10px + env(safe-area-inset-bottom));background:linear-gradient(transparent,rgba(0,0,0,.5))}
+.voice-ctrl{position:absolute;left:0;right:0;bottom:0;z-index:4;display:flex;gap:10px;justify-content:center;align-items:flex-end;padding:24px 10px calc(10px + env(safe-area-inset-bottom));background:linear-gradient(transparent,rgba(0,0,0,.6));pointer-events:none}
+.ctl-pill{display:flex;gap:10px;align-items:flex-start;justify-content:center;padding:8px 12px 7px;border-radius:24px;background:rgba(8,12,11,.52);border:1px solid rgba(255,255,255,.14);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);box-shadow:0 12px 36px rgba(0,0,0,.42);pointer-events:auto}
+.ctl-item{display:flex;flex-direction:column;align-items:center;gap:4px}
+.ctl-item[hidden]{display:none!important}
+.ctl-label{font:600 9px/1 Inter,system-ui,sans-serif;letter-spacing:.01em;color:rgba(255,255,255,.84);text-shadow:0 1px 2px rgba(0,0,0,.6);white-space:nowrap}
 .voice-ctl{width:42px;height:42px;border-radius:50%;border:1px solid rgba(255,255,255,.18);background:rgba(10,14,13,.58);backdrop-filter:blur(8px);color:#f4fff9;display:inline-flex;align-items:center;justify-content:center;padding:0;cursor:pointer;flex:0 0 42px}
 .voice-ctl svg{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 .voice-ctl.off{opacity:.55;background:rgba(10,14,13,.34)}
@@ -25,7 +29,7 @@
 .voice-ctl.stop{background:#dc2626;border-color:#dc2626}
 .voice-ctl[hidden]{display:none}
 body.voice-on #voice-chip{display:none}
-@media(max-width:600px){.voice-stage{height:min(36dvh,310px);min-height:210px}.voice-ctl{width:40px;height:40px;flex-basis:40px}.voice-ctrl{gap:9px}}
+@media(max-width:600px){.voice-stage{height:min(36dvh,310px);min-height:210px}.voice-ctl{width:40px;height:40px;flex-basis:40px}.ctl-pill{gap:8px;padding:7px 10px 6px}}
 @media(min-width:900px){
 body.voice-on .chat-view{display:grid;grid-template-columns:minmax(0,1fr) minmax(320px,368px);grid-template-rows:auto minmax(0,1fr) auto}
 body.voice-on .voice-stage{grid-column:1;grid-row:1 / 4;height:auto;min-height:0}

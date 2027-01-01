@@ -5,11 +5,15 @@
 .video-stage{position:relative;flex:0 0 auto;width:100%;height:min(40dvh,360px);min-height:220px;background:#050807;overflow:hidden}
 .video-stage video{display:block;width:100%;height:100%;object-fit:cover;background:#050807}
 .video-remote{position:absolute;inset:0}
-.video-stage .video-local{position:absolute;right:12px;bottom:66px;width:84px;height:64px;border-radius:9px;border:1px solid rgba(255,255,255,.32);object-fit:cover;background:#050807;transform:scaleX(-1);z-index:2;box-shadow:0 4px 18px rgba(0,0,0,.35)}
+.video-stage .video-local{position:absolute;right:14px;bottom:88px;width:112px;height:84px;border-radius:12px;border:1.5px solid rgba(255,255,255,.45);object-fit:cover;background:#050807;transform:scaleX(-1);z-index:2;box-shadow:0 8px 28px rgba(0,0,0,.45)}
 .video-wait{position:absolute;inset:0;z-index:3;display:flex;align-items:center;justify-content:center;padding:18px;background:rgba(5,8,7,.74);color:#eef7f1;text-align:center;font-size:14px;line-height:1.45}
 .video-wait[hidden]{display:none}
 .video-stage.live .video-wait{display:none}
-.video-ctrl{position:absolute;left:0;right:0;bottom:0;z-index:4;display:flex;gap:10px;justify-content:center;align-items:center;padding:24px 12px calc(10px + env(safe-area-inset-bottom));background:linear-gradient(transparent,rgba(0,0,0,.56))}
+.video-ctrl{position:absolute;left:0;right:0;bottom:0;z-index:4;display:flex;gap:10px;justify-content:center;align-items:flex-end;padding:28px 10px calc(10px + env(safe-area-inset-bottom));background:linear-gradient(transparent,rgba(0,0,0,.65));pointer-events:none}
+.ctl-pill{display:flex;gap:10px;align-items:flex-start;justify-content:center;padding:8px 12px 7px;border-radius:24px;background:rgba(8,12,11,.52);border:1px solid rgba(255,255,255,.14);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);box-shadow:0 12px 36px rgba(0,0,0,.42);pointer-events:auto}
+.ctl-item{display:flex;flex-direction:column;align-items:center;gap:4px}
+.ctl-item[hidden]{display:none!important}
+.ctl-label{font:600 9px/1 Inter,system-ui,sans-serif;letter-spacing:.01em;color:rgba(255,255,255,.84);text-shadow:0 1px 2px rgba(0,0,0,.6);white-space:nowrap}
 .video-ctl{width:42px;height:42px;border-radius:50%;border:1px solid rgba(255,255,255,.18);background:rgba(10,14,13,.58);backdrop-filter:blur(8px);color:#f4fff9;display:inline-flex;align-items:center;justify-content:center;padding:0;cursor:pointer;flex:0 0 42px}
 .video-ctl svg{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 .video-ctl.off{opacity:.55;background:rgba(10,14,13,.34)}
@@ -26,8 +30,8 @@
 .video-modal-actions{display:flex;gap:8px;justify-content:flex-end;margin-top:2px}
 .video-btn{border:1px solid var(--border,#24332d);background:transparent;color:inherit;border-radius:999px;padding:8px 14px;font:600 13px/1 Inter,system-ui,sans-serif;cursor:pointer}
 .video-btn.primary{background:#2563eb;border-color:#2563eb;color:#fff}
-@media(max-width:600px){.video-stage{height:min(38dvh,330px);min-height:210px}.video-ctrl{gap:9px}.video-ctl{width:40px;height:40px;flex-basis:40px}.video-stage .video-local{width:78px;height:60px;right:10px;bottom:62px}}
-@media(max-width:380px){.video-ctl{width:38px;height:38px;flex-basis:38px}.video-ctrl{gap:7px}}
+@media(max-width:600px){.video-stage{height:min(38dvh,330px);min-height:210px}.ctl-pill{gap:8px;padding:7px 10px 6px}.video-ctl{width:40px;height:40px;flex-basis:40px}.video-stage .video-local{width:96px;height:72px;right:10px;bottom:84px}}
+@media(max-width:380px){.video-ctl{width:38px;height:38px;flex-basis:38px}.ctl-pill{gap:6px;padding:6px 8px 6px}}
 
 body.video-on #voice-chip{display:none}
 @media(min-width:720px){
@@ -40,7 +44,7 @@ body.video-on .chat-header{grid-column:2;grid-row:1}
 body.video-on .messages{grid-column:2;grid-row:2}
 body.video-on .composer{grid-column:2;grid-row:3}
 body.video-on .chat-header-in,body.video-on .messages-inner,body.video-on .composer-in,body.video-on .reply-bar,body.video-on .emoji-panel{max-width:none}
-body.video-on .video-stage .video-local{width:104px;height:78px;right:16px;bottom:78px}
+body.video-on .video-stage .video-local{width:132px;height:99px;right:18px;bottom:96px}
 }
 @media(min-width:900px) and (max-width:1100px){
 body.video-on .chat-view{grid-template-columns:minmax(0,1fr) 320px}

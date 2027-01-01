@@ -452,6 +452,11 @@ function renderMessages(): void {
       card.className = "search-card";
       card.innerHTML = '<div class="search-dots"><i></i><i></i><i></i></div><div class="search-label"></div>';
       (card.lastElementChild as HTMLElement).textContent = t("chat.searching_long");
+      const cancel = document.createElement("a");
+      cancel.className = "search-cancel";
+      cancel.href = "/";
+      cancel.textContent = t("call.cancel");
+      card.appendChild(cancel);
       inner.appendChild(card);
     }
   } else if (notice) {
@@ -1072,7 +1077,7 @@ function loadSharePassport(): Promise<void> {
     const existing = (window as any).KahalSharePassport;
     if (existing) { resolve(); return; }
     const s = document.createElement("script");
-    s.src = "/static/sharepassport.js?v=0.4.41";
+    s.src = "/static/sharepassport.js?v=0.4.42";
     s.onload = () => resolve();
     s.onerror = () => reject(new Error("share script"));
     document.head.appendChild(s);
