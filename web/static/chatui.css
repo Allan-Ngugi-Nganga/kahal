@@ -71,8 +71,7 @@
 @media(max-width:390px){.msg-row .sticker.sticker-custom{width:104px;height:104px}}
 
 .home-link{text-decoration:none}
-.chat-watermark{position:fixed;left:50%;top:calc(env(safe-area-inset-top) + 66px);transform:translateX(-50%);z-index:8;pointer-events:none;user-select:none;-webkit-user-select:none;display:inline-flex;align-items:center;gap:5px;padding:5px 11px 5px 9px;border-radius:999px;background:var(--frame);border:0;color:var(--muted);font:600 11px/1 Inter,system-ui,sans-serif;letter-spacing:-.01em;opacity:.82;box-shadow:0 4px 16px rgba(0,0,0,.12);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)}
+.chat-watermark{position:static;transform:none;flex:0 0 auto;pointer-events:none;user-select:none;-webkit-user-select:none;display:inline-flex;align-items:center;gap:4px;padding:4px 8px 4px 7px;border-radius:999px;background:var(--frame);border:0;color:var(--muted);font:600 10px/1 Inter,system-ui,sans-serif;letter-spacing:-.01em;opacity:.9;white-space:nowrap}
 .chat-watermark i{width:6px;height:6px;border-radius:50%;background:var(--out);flex:0 0 6px}
 .chat-watermark b{color:var(--text);font-weight:800}
 .chat-watermark span{font-weight:500;opacity:.85}
-.messages{padding-top:46px}
