@@ -9,7 +9,6 @@ import {
 } from "../crypto";
 import type { VoiceApi, VoiceClip } from "./voice";
 import type { VideoApi } from "./video";
-
 type TopCountry = { code: string; good_pct: number; chats: number };
 type Telemetry = {
   online_count: number;
@@ -566,7 +565,7 @@ function startFind(asVideo = false): void {
   inChat = true;
   startSearchState();
   if (wsOpen) {
-    wsSend({ type: videoMode ? "find_video" : "find" });
+    wsSend(findFrame());
   } else {
     pendingFind = true;
     showToast(t("chat.connecting"));
@@ -827,6 +826,10 @@ function paintTelemetry(tData: Telemetry): void {
   $<HTMLElement>("about-p99").textContent = (Number(tData.p99_ms) || 0).toFixed(1);
 }
 
+function findFrame(): any {
+  const p = (window as any).KahalPrefs?.get?.() || {};
+  return { type: videoMode ? "find_video" : "find", tag: p.tag || "", lang: p.lang || "" };
+}
 function wsSend(obj: unknown): boolean {
   if (!ws || ws.readyState !== WebSocket.OPEN) return false;
   ws.send(JSON.stringify(obj));
@@ -855,7 +858,7 @@ async function connectWS(token?: string | null): Promise<void> {
     retry = 1200;
     if (pendingFind) {
       pendingFind = false;
-      wsSend({ type: videoMode ? "find_video" : "find" });
+      wsSend(findFrame());
     }
   };
   ws.onmessage = (ev) => {
@@ -1015,7 +1018,7 @@ function loadSharePassport(): Promise<void> {
     const existing = (window as any).KahalSharePassport;
     if (existing) { resolve(); return; }
     const s = document.createElement("script");
-    s.src = "/static/sharepassport.js?v=0.4.16";
+    s.src = "/static/sharepassport.js?v=0.4.17";
     s.onload = () => resolve();
     s.onerror = () => reject(new Error("share script"));
     document.head.appendChild(s);

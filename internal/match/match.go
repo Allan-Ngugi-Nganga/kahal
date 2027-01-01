@@ -36,6 +36,13 @@ const (
 	MaxSignalBytes  = 32 << 10
 	MaxSignalChunks = 32
 	SignalChunkSize = 6000
+	// Soft preferences and anti-rematch memory. All of this is RAM-only and
+	// disappears when the process or the pair does.
+	PrefsFallback     = 10 * time.Second
+	RecentPartnerTTL  = 15 * time.Minute
+	BlockTTL          = time.Hour
+	MaxRecentPartners = 16
+	MaxBlockEntries   = 64
 )
 
 var (
@@ -135,6 +142,8 @@ type finishedPair struct {
 type waiter struct {
 	peer       Peer
 	enqueuedAt time.Time
+	tag        string
+	lang       string
 }
 
 type voiceNote struct {
@@ -153,6 +162,11 @@ type rtcSignal struct {
 	seen     map[int]bool
 }
 
+type pref struct {
+	tag  string
+	lang string
+}
+
 type Matchmaker struct {
 	mu sync.Mutex
 
@@ -167,6 +181,13 @@ type Matchmaker struct {
 	// reports[targetSession][reporterSession] = last report time.
 	reports  map[string]map[string]time.Time
 	banUntil map[string]time.Time
+	// recent[peerID][partnerSessionKey] = expiry. Prevents Next from
+	// immediately pairing the same two people again.
+	recent map[uint64]map[string]time.Time
+	// blocks[reporterSession][targetSession] = expiry. A report also blocks
+	// that pair from meeting again for an hour, in either direction.
+	blocks map[string]map[string]time.Time
+	prefs  map[uint64]pref
 
 	// finished holds the last finished pair for each peer so a single rate
 	// frame can be accepted after partner_left. It is cleared on the next pair.
@@ -193,6 +214,9 @@ func New() *Matchmaker {
 		pairs:        map[string]*Pair{},
 		reports:      map[string]map[string]time.Time{},
 		banUntil:     map[string]time.Time{},
+		recent:       map[uint64]map[string]time.Time{},
+		blocks:       map[string]map[string]time.Time{},
+		prefs:        map[uint64]pref{},
 		finished:     map[uint64]finishedPair{},
 		countryVibes: map[string]*CountryVibe{},
 		nextToken:    0,
@@ -246,6 +270,7 @@ func (m *Matchmaker) Disconnect(id uint64) {
 	leaving := m.peers[id]
 	delete(m.peers, id)
 	delete(m.finished, id)
+	delete(m.prefs, id)
 	if w := m.waiters[id]; w != nil {
 		if m.stats != nil {
 			m.stats.QueueAbandon(time.Since(w.enqueuedAt))
@@ -265,25 +290,30 @@ func (m *Matchmaker) Disconnect(id uint64) {
 	}
 }
 
-// Find leaves any current match and enqueues the peer in the single global
-// queue. Old clients may still send a topic field; it is ignored by the WS layer.
+// Find leaves any current match and enqueues the peer in the text queue.
+// Old clients may still send a topic field; it is ignored by the WS layer.
 func (m *Matchmaker) Find(id uint64) error {
-	return m.findFor(id, false)
+	return m.FindWithPrefs(id, false, "", "")
 }
 
 // FindVideo enqueues a peer in the video-night queue. It never matches with a
 // text-only waiter and fails when the schedule is closed.
 func (m *Matchmaker) FindVideo(id uint64) error {
-	return m.findFor(id, true)
+	return m.FindWithPrefs(id, true, "", "")
 }
 
-func (m *Matchmaker) findFor(id uint64, video bool) error {
+// FindWithPrefs is Find with optional soft preferences. Preferences are never
+// stored or logged; they are only compared in memory while waiting.
+func (m *Matchmaker) FindWithPrefs(id uint64, video bool, tag, lang string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	p := m.peers[id]
 	if p == nil {
 		return ErrNotConnected
 	}
+	tag = normaliseTag(tag)
+	lang = normaliseLang(lang)
+	m.prefs[id] = pref{tag: tag, lang: lang}
 	now := time.Now()
 	if m.isBannedLocked(p, now) {
 		return ErrShadowBanned
@@ -307,35 +337,188 @@ func (m *Matchmaker) findFor(id uint64, video bool) error {
 			send(partner, map[string]any{"type": "partner_left", "messages": msgs})
 		}
 	}
-	err := m.findLocked(p, video)
+	err := m.findLocked(p, video, tag, lang)
 	if err == nil && m.stats != nil {
 		m.stats.QueueJoin()
 	}
 	return err
 }
 
-func (m *Matchmaker) findLocked(p Peer, video bool) error {
-	if m.isBannedLocked(p, time.Now()) {
+func (m *Matchmaker) findLocked(p Peer, video bool, tag, lang string) error {
+	now := time.Now()
+	if m.isBannedLocked(p, now) {
 		return ErrShadowBanned
 	}
 	q := &m.queue
 	if video {
 		q = &m.videoQueue
 	}
-	for len(*q) > 0 {
-		candidate := (*q)[0]
-		*q = (*q)[1:]
-		delete(m.waiters, candidate.peer.ID())
-		if _, ok := m.peers[candidate.peer.ID()]; !ok || candidate.peer.ID() == p.ID() {
+	wants := tag != "" || lang != ""
+	bestIdx := -1
+	bestScore := 0
+	for i, w := range *q {
+		candidate := w.peer
+		if _, ok := m.peers[candidate.ID()]; !ok || candidate.ID() == p.ID() {
 			continue
 		}
+		if m.incompatibleLocked(p, candidate, now) {
+			continue
+		}
+		score := 0
+		if !wants && w.tag == "" && w.lang == "" {
+			score = 1
+		}
+		if tag != "" && w.tag == tag {
+			score += 3
+		}
+		if lang != "" && w.lang == lang {
+			score += 1
+		}
+		if score > bestScore {
+			bestScore = score
+			bestIdx = i
+		}
+	}
+	if bestIdx >= 0 {
+		candidate := (*q)[bestIdx]
+		*q = append((*q)[:bestIdx], (*q)[bestIdx+1:]...)
+		delete(m.waiters, candidate.peer.ID())
 		m.createPairLocked(p, candidate.peer, video)
 		return nil
 	}
-	w := &waiter{peer: p, enqueuedAt: time.Now()}
+	// No preference match yet. Once the oldest eligible waiter has waited long
+	// enough, widen the net so a preference never traps someone in the queue.
+	for i, w := range *q {
+		if _, ok := m.peers[w.peer.ID()]; !ok || w.peer.ID() == p.ID() {
+			continue
+		}
+		if m.incompatibleLocked(p, w.peer, now) {
+			continue
+		}
+		if now.Sub(w.enqueuedAt) >= PrefsFallback {
+			*q = append((*q)[:i], (*q)[i+1:]...)
+			delete(m.waiters, w.peer.ID())
+			m.createPairLocked(p, w.peer, video)
+			return nil
+		}
+	}
+	w := &waiter{peer: p, enqueuedAt: now, tag: tag, lang: lang}
 	m.waiters[p.ID()] = w
 	*q = append(*q, w)
 	return nil
+}
+
+func normaliseTag(raw string) string {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "tech", "music", "football", "faith", "study":
+		return strings.ToLower(strings.TrimSpace(raw))
+	default:
+		return ""
+	}
+}
+
+func normaliseLang(raw string) string {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "en", "sw", "fr":
+		return strings.ToLower(strings.TrimSpace(raw))
+	default:
+		return ""
+	}
+}
+
+func peerSessionKey(p Peer) string {
+	if p == nil {
+		return ""
+	}
+	if k := p.SessionKey(); k != "" {
+		return k
+	}
+	return "peer:" + formatID(p.ID())
+}
+
+func (m *Matchmaker) incompatibleLocked(a, b Peer, now time.Time) bool {
+	ka, kb := peerSessionKey(a), peerSessionKey(b)
+	if ra := m.recent[a.ID()]; ra != nil {
+		if until, ok := ra[kb]; ok && now.Before(until) {
+			return true
+		}
+	}
+	if rb := m.recent[b.ID()]; rb != nil {
+		if until, ok := rb[ka]; ok && now.Before(until) {
+			return true
+		}
+	}
+	return m.blockedLocked(ka, kb, now) || m.blockedLocked(kb, ka, now)
+}
+
+func (m *Matchmaker) blockedLocked(a, b string, now time.Time) bool {
+	if a == "" || b == "" {
+		return false
+	}
+	set := m.blocks[a]
+	if set == nil {
+		return false
+	}
+	until, ok := set[b]
+	if !ok {
+		return false
+	}
+	if now.After(until) {
+		delete(set, b)
+		return false
+	}
+	return true
+}
+
+func (m *Matchmaker) addBlockLocked(a, b string, now time.Time) {
+	if a == "" || b == "" {
+		return
+	}
+	set := m.blocks[a]
+	if set == nil {
+		set = map[string]time.Time{}
+		m.blocks[a] = set
+	}
+	if len(set) >= MaxBlockEntries {
+		for key, until := range set {
+			if now.After(until) {
+				delete(set, key)
+			}
+		}
+	}
+	set[b] = now.Add(BlockTTL)
+}
+
+func (m *Matchmaker) recordRecentLocked(a, b Peer) {
+	now := time.Now()
+	add := func(id uint64, other Peer) {
+		if id == 0 || other == nil {
+			return
+		}
+		key := peerSessionKey(other)
+		if key == "" {
+			return
+		}
+		set := m.recent[id]
+		if set == nil {
+			set = map[string]time.Time{}
+			m.recent[id] = set
+		}
+		for k, until := range set {
+			if now.After(until) {
+				delete(set, k)
+			}
+		}
+		set[key] = now.Add(RecentPartnerTTL)
+		if len(set) > MaxRecentPartners {
+			for k := range set {
+				delete(set, k)
+				break
+			}
+		}
+	}
+	add(a.ID(), b)
+	add(b.ID(), a)
 }
 
 func (m *Matchmaker) createPairLocked(a, b Peer, video bool) {
@@ -361,6 +544,7 @@ func (m *Matchmaker) createPairLocked(a, b Peer, video bool) {
 	m.pairs[pair.ID] = pair
 	m.pairByPeer[a.ID()] = pair
 	m.pairByPeer[b.ID()] = pair
+	m.recordRecentLocked(a, b)
 
 	// Do not send either side's country (or the derived distance) at match
 	// start. It is revealed only after both peers have sent a few messages.
@@ -855,7 +1039,8 @@ func (m *Matchmaker) Skip(id uint64) error {
 		m.finished[partner.ID()] = finishedPair{pairID: pair.ID, partnerCountry: country(p), partnerKey: p.SessionKey(), msgs: msgs}
 		send(partner, map[string]any{"type": "partner_left", "messages": msgs})
 	}
-	return m.findLocked(p, wasVideo)
+	pr := m.prefs[id]
+	return m.findLocked(p, wasVideo, pr.tag, pr.lang)
 }
 
 // canSkipLocked reports whether a paired peer has met the skip cooldown:
@@ -908,6 +1093,7 @@ func (m *Matchmaker) Report(id uint64) error {
 	if reporterKey == "" {
 		reporterKey = "peer:" + formatID(p.ID())
 	}
+	m.addBlockLocked(reporterKey, targetKey, now)
 	set := m.reports[targetKey]
 	if set == nil {
 		set = map[string]time.Time{}
@@ -962,6 +1148,33 @@ func (m *Matchmaker) cleanupReports(now time.Time) {
 			delete(m.banUntil, key)
 		}
 	}
+	for id, set := range m.recent {
+		for key, until := range set {
+			if now.After(until) {
+				delete(set, key)
+			}
+		}
+		if len(set) == 0 {
+			delete(m.recent, id)
+		}
+	}
+	for reporter, set := range m.blocks {
+		for target, until := range set {
+			if now.After(until) {
+				delete(set, target)
+			}
+		}
+		if len(set) == 0 {
+			delete(m.blocks, reporter)
+		}
+	}
+}
+
+// Waiting returns the number of live waiters in the text and video queues.
+func (m *Matchmaker) Waiting() (text, video int) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return len(m.queue), len(m.videoQueue)
 }
 
 func sessionKey(p Peer) string {

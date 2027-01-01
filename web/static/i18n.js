@@ -20,6 +20,8 @@ window.KAHAL_I18N = {
     "video.next": "Next",
     "video.stop": "Stop",
     "video.sound": "Tap for sound",
+    "video.lowdata": "Low data (360p)",
+    "video.waiting": "Video night · {n} waiting",
     "video.closed": "Video night is closed",
     "chat.same_country": "Same country",
     "chat.you": "You",

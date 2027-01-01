@@ -631,6 +631,8 @@ func (s *Server) handleMessage(c *client, raw []byte) {
 	var in struct {
 		Type       string          `json:"type"`
 		Topic      string          `json:"topic"`
+		Tag        string          `json:"tag"`
+		Lang       string          `json:"lang"`
 		Key        json.RawMessage `json:"key"`
 		IV         string          `json:"iv"`
 		Data       string          `json:"data"`
@@ -668,12 +670,12 @@ func (s *Server) handleMessage(c *client, raw []byte) {
 		if !s.allowFindSkip(c.sessionKey, time.Now()) {
 			return
 		}
-		err = s.match.Find(c.id)
+		err = s.match.FindWithPrefs(c.id, false, in.Tag, in.Lang)
 	case "find_video":
 		if !s.allowFindSkip(c.sessionKey, time.Now()) {
 			return
 		}
-		err = s.match.FindVideo(c.id)
+		err = s.match.FindWithPrefs(c.id, true, in.Tag, in.Lang)
 	case "key":
 		err = s.match.RelayKey(c.id, in.Key)
 	case "msg":

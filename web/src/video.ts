@@ -56,6 +56,7 @@ let flipping = false;
 let videoOpen = false;
 let starting = false;
 let wired = false;
+let lowData = false;
 const CHUNK = 6000;
 const ICONS: Record<string, string> = {
   mic: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>',
@@ -73,7 +74,7 @@ function ensureStyles(): void {
   const l = document.createElement("link");
   l.id = "video-css";
   l.rel = "stylesheet";
-  l.href = "/static/video.css?v=0.4.16";
+  l.href = "/static/video.css?v=0.4.17";
   document.head.appendChild(l);
 }
 function b64(bytes: Uint8Array): string {
@@ -138,7 +139,7 @@ function fill(template: string, values: Record<string, string>): string {
   for (const [k, v] of Object.entries(values)) s = s.replace("{" + k + "}", v);
   return s;
 }
-function configure(info: { enabled?: boolean; open?: boolean; opens_at?: string; closes_at?: string; timezone?: string }): void {
+function configure(info: { enabled?: boolean; open?: boolean; opens_at?: string; closes_at?: string; timezone?: string; waiting?: number }): void {
   ensureStyles();
   let btn = document.getElementById("video-start") as HTMLButtonElement | null;
   if (!btn) {
@@ -156,7 +157,9 @@ function configure(info: { enabled?: boolean; open?: boolean; opens_at?: string;
   const closes = info.closes_at || "23:00";
   const tz = info.timezone || "EAT";
   btn.textContent = videoOpen
-    ? host.t("video.night")
+    ? (info.waiting && info.waiting > 0
+      ? fill(host.t("video.waiting"), { n: String(info.waiting) })
+      : host.t("video.night"))
     : fill(host.t("video.opens"), { time: opens });
   btn.title = fill(host.t("video.hours"), { start: opens, end: closes, tz });
   if (!wired) {
@@ -189,7 +192,9 @@ async function prepare(): Promise<boolean> {
   let s: MediaStream;
   try {
     s = await navigator.mediaDevices.getUserMedia({
-      video: { width: { ideal: 640 }, height: { ideal: 360 }, facingMode: facing },
+      video: lowData
+        ? { width: { ideal: 320 }, height: { ideal: 180 }, frameRate: { max: 15 }, facingMode: facing }
+        : { width: { ideal: 640 }, height: { ideal: 360 }, facingMode: facing },
       audio: { echoCancellation: true, noiseSuppression: true },
     });
   } catch (e: any) {
@@ -218,15 +223,23 @@ async function prepare(): Promise<boolean> {
     v.playsInline = true;
     v.srcObject = s;
     const copy = el("p", "video-modal-copy", host.t("video.consent"));
+    const lowLabel = el("label", "video-low");
+    const lowCheck = document.createElement("input");
+    lowCheck.type = "checkbox";
+    lowCheck.checked = lowData;
+    lowLabel.append(lowCheck, document.createTextNode(" " + host.t("video.lowdata")));
     const actions = el("div", "video-modal-actions");
     const cancel = el("button", "video-btn", host.t("video.cancel"));
     cancel.type = "button";
     cancel.addEventListener("click", () => finishModal(false));
     const go = el("button", "video-btn primary", host.t("video.start"));
     go.type = "button";
-    go.addEventListener("click", () => finishModal(true));
+    go.addEventListener("click", () => {
+      lowData = lowCheck.checked;
+      finishModal(true);
+    });
     actions.append(cancel, go);
-    box.append(kicker, title, v, copy, actions);
+    box.append(kicker, title, v, copy, lowLabel, actions);
     overlay.appendChild(box);
     overlay.addEventListener("click", (ev) => { if (ev.target === overlay) finishModal(false); });
     modalKey = (ev) => { if (ev.key === "Escape") finishModal(false); };
@@ -430,7 +443,17 @@ async function beginPeer(pairId: string, key: CryptoKey, myPub: string, peerPub:
   if (!st.paired || st.pairId !== pairId || !st.sessionKey) return;
   const p = new RTCPeerConnection({ iceServers: servers, iceTransportPolicy: "relay" });
   pc = p;
-  for (const tr of stream.getTracks()) p.addTrack(tr, stream);
+  for (const tr of stream.getTracks()) {
+    const sender = p.addTrack(tr, stream);
+    if (lowData && tr.kind === "video") {
+      try {
+        const params = sender.getParameters();
+        if (!params.encodings || params.encodings.length === 0) (params as any).encodings = [{}];
+        params.encodings[0].maxBitrate = 150000;
+        void sender.setParameters(params).catch(() => {});
+      } catch { /* older browser: browser bitrate adaptation still applies */ }
+    }
+  }
   p.ontrack = (ev) => {
     if (!remoteVideo) return;
     const [ms] = ev.streams;
@@ -625,10 +648,14 @@ async function flipCamera(): Promise<void> {
 }
 
 function loadConfig(): void {
-  fetch("/config", { credentials: "same-origin" })
-    .then((r) => r.json())
-    .then((c: any) => configure(c?.video || {}))
-    .catch(() => { /* video stays hidden */ });
+  const refresh = () => {
+    fetch("/config", { credentials: "same-origin" })
+      .then((r) => r.json())
+      .then((c: any) => configure(c?.video || {}))
+      .catch(() => { /* video stays hidden */ });
+  };
+  refresh();
+  window.setInterval(refresh, 30000);
 }
 
 export function initVideo(h: VideoHost): VideoApi {
