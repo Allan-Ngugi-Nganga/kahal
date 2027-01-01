@@ -62,7 +62,7 @@ var (
 	ErrVoiceBusy         = errors.New("voice note already in progress")
 	ErrVoiceInvalid      = errors.New("invalid voice note")
 	ErrVoiceTooLarge     = errors.New("voice note exceeds limit")
-	ErrVideoClosed       = errors.New("live video is closed")
+	ErrVideoClosed       = errors.New("video chat is closed")
 	ErrSignalInvalid     = errors.New("invalid video signal")
 	ErrSignalTooLarge    = errors.New("video signal exceeds limit")
 )
@@ -231,7 +231,7 @@ func (m *Matchmaker) SetStats(s Stats) {
 	m.mu.Unlock()
 }
 
-// SetVideoGate installs the schedule check for live video. It is called while
+// SetVideoGate installs the schedule check for video chat. It is called while
 // the matchmaker lock is held, so the implementation must not block or call
 // back into the matchmaker.
 func (m *Matchmaker) SetVideoGate(gate func() bool) {

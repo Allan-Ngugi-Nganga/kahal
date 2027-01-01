@@ -35,7 +35,7 @@ import (
 	"github.com/Allan-Ngugi-Nganga/kahal/web"
 )
 
-var version = "0.4.18"
+var version = "0.4.19"
 
 const repoURL = "https://github.com/Allan-Ngugi-Nganga/kahal"
 
@@ -128,7 +128,7 @@ func main() {
 	videoTurn := newTurnClient(os.Getenv("KAHAL_TURN_KEY_ID"), os.Getenv("KAHAL_TURN_KEY_SECRET"))
 	videoSched := newVideoSchedule(videoOn && videoTurn != nil)
 	if videoOn && videoTurn == nil {
-		log.Printf("kahal: live video disabled: TURN key and secret are not configured")
+		log.Printf("kahal: video chat disabled: TURN key and secret are not configured")
 	}
 
 	mm := match.New()
@@ -249,7 +249,7 @@ func main() {
 		w.Header().Set("Cache-Control", "no-store")
 		if videoTurn == nil || !videoSched.open(time.Now()) {
 			w.WriteHeader(http.StatusForbidden)
-			_ = json.NewEncoder(w).Encode(map[string]any{"error": "live video is closed"})
+			_ = json.NewEncoder(w).Encode(map[string]any{"error": "video chat is closed"})
 			return
 		}
 		ice, err := videoTurn.iceServers(r.Context())
