@@ -756,7 +756,7 @@ func (s *Server) sendError(c *client, err error) {
 	case errors.Is(err, match.ErrVoiceTooLarge):
 		msg = "Voice note is too large."
 	case errors.Is(err, match.ErrVideoClosed):
-		msg = "Live video is closed right now."
+		msg = "Video chat is closed right now."
 	case errors.Is(err, match.ErrSignalInvalid), errors.Is(err, match.ErrSignalTooLarge):
 		msg = "Video could not connect."
 	}
