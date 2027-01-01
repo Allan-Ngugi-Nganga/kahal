@@ -23,7 +23,7 @@ function ensureStyles(): void {
   const l = document.createElement("link");
   l.id = "chatui-css";
   l.rel = "stylesheet";
-  l.href = "/static/chatui.css?v=0.4.14";
+  l.href = "/static/chatui.css?v=0.4.15";
   document.head.appendChild(l);
 }
 function closePicker(): void {
