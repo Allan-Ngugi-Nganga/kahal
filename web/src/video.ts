@@ -75,7 +75,7 @@ function ensureStyles(): void {
   const l = document.createElement("link");
   l.id = "video-css";
   l.rel = "stylesheet";
-  l.href = "/static/video.css?v=0.4.56";
+  l.href = "/static/video.css?v=0.4.57";
   document.head.appendChild(l);
 }
 function b64(bytes: Uint8Array): string {
@@ -475,6 +475,7 @@ function stop(): void {
   pending = new Map();
   iceCache = null;
   document.body.classList.remove("video-on");
+  document.body.classList.remove("call-standby");
 }
 
 function closePeer(): void {
@@ -646,6 +647,7 @@ function onSecure(): void {
   const st = host.state();
   if (!st.paired || !st.sessionKey) return;
   ensureStyles();
+  document.body.classList.remove("call-standby");
   createStage();
   peerInit = beginPeer(st.pairId, st.sessionKey, st.myPub, st.peerPub).catch(() => {
     if (armed) showWait(host.t("video.failed"));
@@ -656,6 +658,7 @@ function onSearching(): void {
   ensureStyles();
   if (!stream) return;
   createStage();
+  document.body.classList.add("call-standby");
   closePeer();
   showWait(host.t("video.searching"));
 }
@@ -663,6 +666,7 @@ function onSearching(): void {
 function onPartnerLeft(): void {
   if (!stream) return;
   createStage();
+  document.body.classList.add("call-standby");
   closePeer();
   showWait(host.t("video.stranger_left"));
 }

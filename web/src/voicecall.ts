@@ -66,7 +66,7 @@ function ensureStyles(): void {
   const l = document.createElement("link");
   l.id = "voicecall-css";
   l.rel = "stylesheet";
-  l.href = "/static/voicecall.css?v=0.4.56";
+  l.href = "/static/voicecall.css?v=0.4.57";
   document.head.appendChild(l);
 }
 function b64(bytes: Uint8Array): string {
@@ -292,6 +292,7 @@ function stop(): void {
   soundBtn = null;
   pending = new Map();
   document.body.classList.remove("voice-on");
+  document.body.classList.remove("call-standby");
 }
 function closePeer(): void {
   if (connectTimer) {
@@ -447,6 +448,7 @@ function onSecure(): void {
   const st = host.state();
   if (!st.paired || !st.sessionKey) return;
   ensureStyles();
+  document.body.classList.remove("call-standby");
   createStage();
   peerInit = beginPeer(st.pairId, st.sessionKey, st.myPub, st.peerPub).catch(() => {
     if (armed) showWait(host.t("call.failed"));
@@ -456,12 +458,14 @@ function onSearching(): void {
   ensureStyles();
   if (!stream) return;
   createStage();
+  document.body.classList.add("call-standby");
   closePeer();
   showWait(host.t("call.searching"));
 }
 function onPartnerLeft(): void {
   if (!stream) return;
   createStage();
+  document.body.classList.add("call-standby");
   closePeer();
   showWait(host.t("call.stranger_left"));
 }
