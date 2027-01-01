@@ -9,11 +9,11 @@
 .voice-btn{flex:1;border:1px solid var(--border);background:transparent;color:var(--text);border-radius:999px;padding:10px 14px;font:600 13px/1 Inter,system-ui,sans-serif;cursor:pointer}
 .voice-btn.primary{background:var(--out);border-color:var(--out);color:var(--out-text);box-shadow:0 8px 26px var(--cta-shadow,#2563eb52)}
 .voice-btn.primary:hover{background:var(--cta-hover,#3b82f6)}
-.voice-stage{position:relative;flex:0 0 auto;width:100%;height:min(38dvh,330px);min-height:220px;background:radial-gradient(circle at 50% 38%,rgba(37,99,235,.2),transparent 58%),#060a09;overflow:hidden;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;color:#eef7f1}
+.voice-stage{position:relative;flex:0 0 auto;width:100%;height:min(38dvh,330px);min-height:220px;padding-bottom:60px;background:radial-gradient(circle at 50% 38%,rgba(37,99,235,.2),transparent 58%),#060a09;overflow:hidden;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;color:#eef7f1}
 .voice-avatar{width:88px;height:88px;border-radius:50%;display:flex;align-items:center;justify-content:center;color:#c7dcff;background:radial-gradient(circle at 35% 25%,rgba(59,130,246,.32),rgba(37,99,235,.06));border:1px solid rgba(96,165,250,.35);box-shadow:0 0 0 10px rgba(37,99,235,.05)}
 .voice-avatar svg{width:34px;height:34px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
 .voice-stage-title{font:600 14px/1.2 Inter,system-ui,sans-serif;letter-spacing:.02em;color:rgba(238,247,241,.82)}
-.voice-wait{position:absolute;inset:0;z-index:3;display:flex;align-items:flex-end;justify-content:center;padding:0 24px 70px;background:linear-gradient(transparent 45%,rgba(5,8,7,.75));color:#eef7f1;text-align:center;font-size:13.5px;line-height:1.45}
+.voice-wait{position:static;display:block;padding:0 24px;background:none;color:#eef7f1;text-align:center;font-size:13.5px;line-height:1.45}
 .voice-wait[hidden]{display:none}
 .voice-stage.live .voice-wait{display:none}
 .voice-remote{display:none}
