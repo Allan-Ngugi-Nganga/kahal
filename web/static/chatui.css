@@ -19,3 +19,6 @@
 .prefs-opt{border:1px solid rgba(255,255,255,.18);background:rgba(255,255,255,.03);color:#eef7f1;border-radius:999px;padding:6px 10px;font:500 12px/1 Inter,system-ui,sans-serif;cursor:pointer}
 .prefs-opt.on{border-color:#7c9cff;color:#d0dcff;background:rgba(37,99,235,.22)}
 .landing .hero .prefs + .note{margin-top:4px}
+.icebreaker-row{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:6px 10px}
+.ice-next{border:1px solid var(--border);background:transparent;color:var(--out);border-radius:999px;padding:4px 9px;font-size:11px;font-weight:600;line-height:1.2;white-space:nowrap}
+.ice-next:hover{border-color:var(--out)}

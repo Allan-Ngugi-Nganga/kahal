@@ -64,6 +64,7 @@ const ICONS: Record<string, string> = {
   cam: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="7" width="12" height="10" rx="2"/><path d="m15 10 6-3v10l-6-3"/></svg>',
   camOff: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="7" width="12" height="10" rx="2"/><path d="m15 10 6-3v10l-6-3"/><path d="M3 3l18 18"/></svg>',
   flip: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8a8 8 0 0 1 15-2M20 4v4h-4"/><path d="M20 16a8 8 0 0 1-15 2M4 20v-4h4"/></svg>',
+  fs: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3H5a2 2 0 0 0-2 2v3m13-5h3a2 2 0 0 1 2 2v3M8 21H5a2 2 0 0 1-2-2v-3m18 0v3a2 2 0 0 1-2 2h-3"/></svg>',
   sound: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 10v4h4l5 4V6l-5 4H5Z"/><path d="m16 9 5 6m0-6-5 6"/></svg>',
   next: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 5 9 7-9 7V5Z"/><path d="M19 5v14"/></svg>',
   stop: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 14c5-4 11-4 16 0l-2 4-4-2v-3c-2-1-4-1-6 0v3l-4 2-2-4Z"/></svg>',
@@ -74,7 +75,7 @@ function ensureStyles(): void {
   const l = document.createElement("link");
   l.id = "video-css";
   l.rel = "stylesheet";
-  l.href = "/static/video.css?v=0.4.21";
+  l.href = "/static/video.css?v=0.4.22";
   document.head.appendChild(l);
 }
 function b64(bytes: Uint8Array): string {
@@ -295,6 +296,9 @@ function createStage(): void {
   local.muted = true;
   local.playsInline = true;
   local.srcObject = stream;
+  local.title = host.t("video.swap");
+  local.setAttribute("aria-label", host.t("video.swap"));
+  local.addEventListener("click", () => wrap.classList.toggle("swapped"));
   const ctrl = el("div", "video-ctrl");
   const mk = (act: string, key: string, cls = "") => {
     const b = el("button", "video-ctl " + cls);
@@ -309,11 +313,20 @@ function createStage(): void {
   const micB = mk("mic", "video.mic");
   const camB = mk("cam", "video.cam");
   const flipB = mk("flip", "video.flip");
+  const fsB = mk("fs", "video.fullscreen");
   const soundB = mk("sound", "video.sound", "video-sound");
   const nextB = mk("next", "video.next", "next");
   const stopB = mk("stop", "video.stop", "stop");
   soundB.hidden = true;
   flipB.hidden = !/Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+  fsB.hidden = !(document as any).fullscreenEnabled;
+  fsB.addEventListener("click", () => {
+    if (document.fullscreenElement) {
+      void document.exitFullscreen();
+    } else if (stage?.requestFullscreen) {
+      void stage.requestFullscreen().catch(() => {});
+    }
+  });
   soundB.addEventListener("click", () => {
     if (!remoteVideo) return;
     remoteVideo.muted = false;

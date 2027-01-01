@@ -132,6 +132,7 @@ let revealed = false;
 let matchCounted = false;
 let receivedAny = false;
 let icebreaker = "";
+let icebreakerPos = 0;
 let skipCooldownTimer = 0;
 let passport: PassportData = loadPassport();
 let topCountries: TopCountry[] = [];
@@ -176,7 +177,14 @@ function countryName(code: string): string {
 function pickIcebreaker(pair: string): string {
   let h = 0;
   for (let i = 0; i < pair.length; i++) h = (h * 31 + pair.charCodeAt(i)) >>> 0;
-  return ICEBREAKERS[h % ICEBREAKERS.length] || "";
+  icebreakerPos = h % ICEBREAKERS.length;
+  return ICEBREAKERS[icebreakerPos] || "";
+}
+function nextIcebreaker(): void {
+  if (ICEBREAKERS.length < 2) return;
+  icebreakerPos = (icebreakerPos + 1) % ICEBREAKERS.length;
+  icebreaker = ICEBREAKERS[icebreakerPos] || "";
+  renderMessages();
 }
 function paintVibes(list: TopCountry[]): void {
   topCountries = Array.isArray(list) ? list : [];
@@ -371,7 +379,14 @@ function renderMessages(): void {
   if (icebreaker && paired) {
     const ice = document.createElement("div");
     ice.className = "icebreaker-row";
-    ice.textContent = icebreaker;
+    const txt = document.createElement("span");
+    txt.textContent = icebreaker;
+    const nb = document.createElement("button");
+    nb.type = "button";
+    nb.className = "ice-next";
+    nb.textContent = "↻ " + t("chat.new_topic");
+    nb.addEventListener("click", nextIcebreaker);
+    ice.append(txt, nb);
     inner.appendChild(ice);
   }
   for (let i = 0; i < messages.length; i++) {
@@ -1005,7 +1020,7 @@ function loadSharePassport(): Promise<void> {
     const existing = (window as any).KahalSharePassport;
     if (existing) { resolve(); return; }
     const s = document.createElement("script");
-    s.src = "/static/sharepassport.js?v=0.4.21";
+    s.src = "/static/sharepassport.js?v=0.4.22";
     s.onload = () => resolve();
     s.onerror = () => reject(new Error("share script"));
     document.head.appendChild(s);
