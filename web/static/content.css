@@ -1,4 +1,4 @@
-@font-face{font-family:Inter;font-style:normal;font-weight:100 900;font-display:swap;src:url(/static/inter.woff2?v=0.4.20) format("woff2")}
+@font-face{font-family:Inter;font-style:normal;font-weight:100 900;font-display:swap;src:url(/static/inter.woff2?v=0.4.21) format("woff2")}
 .landing{overflow-y:auto;overflow-x:hidden}
 .landing-screen{position:relative;height:100dvh;min-height:100dvh;overflow:hidden}
 *{box-sizing:border-box}
