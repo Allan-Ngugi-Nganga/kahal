@@ -648,7 +648,7 @@ func (s *Server) handleMessage(c *client, raw []byte) {
 		return
 	}
 	now := time.Now()
-	if in.Type == "vn_chunk" {
+	if in.Type == "vn_chunk" || in.Type == "rtc_chunk" {
 		if !c.allowChunk(now) {
 			return
 		}
@@ -669,6 +669,11 @@ func (s *Server) handleMessage(c *client, raw []byte) {
 			return
 		}
 		err = s.match.Find(c.id)
+	case "find_video":
+		if !s.allowFindSkip(c.sessionKey, time.Now()) {
+			return
+		}
+		err = s.match.FindVideo(c.id)
 	case "key":
 		err = s.match.RelayKey(c.id, in.Key)
 	case "msg":
@@ -701,6 +706,12 @@ func (s *Server) handleMessage(c *client, raw []byte) {
 		err = s.match.VoiceChunk(c.id, in.ID, in.Seq, in.Data)
 	case "vn_end":
 		err = s.match.VoiceEnd(c.id, in.ID)
+	case "rtc_start":
+		err = s.match.RTCStart(c.id, in.ID, in.Chunks, in.IV)
+	case "rtc_chunk":
+		err = s.match.RTCChunk(c.id, in.ID, in.Seq, in.Data)
+	case "rtc_end":
+		err = s.match.RTCEnd(c.id, in.ID)
 	default:
 		return
 	}
@@ -742,6 +753,10 @@ func (s *Server) sendError(c *client, err error) {
 		msg = "Invalid voice note."
 	case errors.Is(err, match.ErrVoiceTooLarge):
 		msg = "Voice note is too large."
+	case errors.Is(err, match.ErrVideoClosed):
+		msg = "Video night is closed right now."
+	case errors.Is(err, match.ErrSignalInvalid), errors.Is(err, match.ErrSignalTooLarge):
+		msg = "Video could not connect."
 	}
 	s.sendJSON(c, map[string]any{"type": "error", "message": msg})
 }
