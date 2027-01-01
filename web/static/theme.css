@@ -48,4 +48,3 @@ html[data-theme="daylight"] .landing-footer .footer-live:hover,html[data-theme="
 html[data-theme="daylight"] .landing{background:radial-gradient(ellipse 85% 42% at 50% 0%,#eef5ff 0%,transparent 70%),linear-gradient(180deg,#ffffff 0%,#f8fafc 100%)}
 html[data-theme="sand"] .landing{background:radial-gradient(ellipse 85% 42% at 50% 0%,#f5e9da 0%,transparent 70%),linear-gradient(180deg,#fbf7f0 0%,#f7efe2 100%)}
 
-.earth{-webkit-mask-image:linear-gradient(to bottom,transparent 0%,#000 32%);mask-image:linear-gradient(to bottom,transparent 0%,#000 32%)}
