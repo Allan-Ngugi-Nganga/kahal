@@ -75,7 +75,6 @@ const messagesEl = $<HTMLElement>("messages");
 const input = $<HTMLTextAreaElement>("message-input");
 const sendBtn = $<HTMLButtonElement>("send-btn");
 const skipBtn = $<HTMLButtonElement>("skip-btn");
-const nextBtn = $<HTMLButtonElement>("next-btn");
 const sealBtn = $<HTMLButtonElement>("seal-btn");
 const reportBtn = $<HTMLButtonElement>("report-btn");
 const landingPassport = $<HTMLButtonElement>("landing-passport");
@@ -127,7 +126,6 @@ let notice: Notice = null;
 let partnerTyping = false;
 let typingSent = false;
 let typingTimer = 0;
-let confirmNextUntil = 0;
 let confirmSkipUntil = 0;
 let pendingFind = false;
 let retry = 1200;
@@ -295,10 +293,8 @@ function updateSkipCooldown(): void {
   stopSkipCooldown();
   const remaining = skipRemainingMs();
   const locked = remaining > 0;
-  for (const btn of [skipBtn, nextBtn]) {
-    btn.disabled = locked;
-    btn.setAttribute("aria-disabled", String(locked));
-  }
+  skipBtn.disabled = locked;
+  skipBtn.setAttribute("aria-disabled", String(locked));
   if (locked) skipCooldownTimer = window.setTimeout(updateSkipCooldown, 100);
 }
 
@@ -1028,11 +1024,6 @@ function noteTyping(): void {
   typingTimer = window.setTimeout(stopTyping, 1300);
 }
 
-function resetNext(): void {
-  confirmNextUntil = 0;
-  nextBtn.textContent = t("chat.next");
-  nextBtn.classList.remove("sure");
-}
 function resetSkip(): void {
   confirmSkipUntil = 0;
   skipBtn.textContent = t("chat.skip");
@@ -1040,7 +1031,6 @@ function resetSkip(): void {
 }
 function doNext(): void {
   if (paired && skipRemainingMs() > 0) return;
-  resetNext();
   resetSkip();
   if (paired) {
     finishMatch();
@@ -1049,14 +1039,6 @@ function doNext(): void {
   } else {
     startFind(videoMode, voiceMode);
   }
-}
-function askNext(): void {
-  const now = Date.now();
-  if (now < confirmNextUntil) { doNext(); return; }
-  confirmNextUntil = now + 2200;
-  nextBtn.textContent = t("chat.sure");
-  nextBtn.classList.add("sure");
-  window.setTimeout(() => { if (Date.now() >= confirmNextUntil) resetNext(); }, 2250);
 }
 function askSkip(): void {
   const now = Date.now();
@@ -1082,7 +1064,7 @@ function loadSharePassport(): Promise<void> {
     const existing = (window as any).KahalSharePassport;
     if (existing) { resolve(); return; }
     const s = document.createElement("script");
-    s.src = "/static/sharepassport.js?v=0.4.29";
+    s.src = "/static/sharepassport.js?v=0.4.30";
     s.onload = () => resolve();
     s.onerror = () => reject(new Error("share script"));
     document.head.appendChild(s);
@@ -1147,7 +1129,6 @@ function applyI18n(): void {
   renderLive();
   renderMessages();
   paintVibes(topCountries);
-  resetNext();
   resetSkip();
 }
 
@@ -1364,7 +1345,6 @@ function init(): void {
     input.focus();
   });
   skipBtn.addEventListener("click", askSkip);
-  nextBtn.addEventListener("click", askNext);
   window.addEventListener("keydown", (ev) => {
     if (ev.key !== "Escape") return;
     if (document.querySelector("dialog[open]")) return;
