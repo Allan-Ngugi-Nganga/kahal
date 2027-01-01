@@ -31,7 +31,7 @@ const (
 )
 
 // BaseCSP is the strict policy used by every response.
-const BaseCSP = "default-src 'none'; script-src 'self' https://challenges.cloudflare.com; frame-src https://challenges.cloudflare.com; connect-src 'self' https://challenges.cloudflare.com; style-src 'self'; img-src 'self' data: blob:; font-src 'self'; media-src 'self' blob:; manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+const BaseCSP = "default-src 'none'; script-src 'self' https://challenges.cloudflare.com https://static.cloudflareinsights.com; frame-src https://challenges.cloudflare.com; connect-src 'self' https://challenges.cloudflare.com https://cloudflareinsights.com; style-src 'self'; img-src 'self' data: blob:; font-src 'self'; media-src 'self' blob:; manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 
 var homeLangs = []string{"en", "es", "pt", "fr", "de", "ja", "ar", "zh"}
 
@@ -259,10 +259,22 @@ func (r *Renderer) HomeHTML(lang string) ([]byte, []string, error) {
 	b = replaceMeta(b, "og:url", "property", canonical)
 	b = canonicalRe.ReplaceAllString(b, "${1}"+canonical+"${2}")
 
-	// Wrap the first viewport so the FAQ can sit below the fold while the
-	// landing screen keeps its existing fixed-position layout.
+	// Wrap the first viewport so the FAQ can sit below the fold, and keep the
+	// footer at the real end of the document after the FAQ.
+	footerStart := strings.Index(b, `<footer class="landing-footer">`)
+	footerEnd := strings.Index(b, "</footer>")
+	footer := ""
+	if footerStart >= 0 && footerEnd > footerStart {
+		footerEnd += len("</footer>")
+		footer = b[footerStart:footerEnd]
+		b = b[:footerStart] + b[footerEnd:]
+	}
 	b = strings.Replace(b, `<section id="landing" class="landing">`+"\n", `<section id="landing" class="landing">`+"\n"+`<div class="landing-screen">`+"\n", 1)
-	b = strings.Replace(b, "</footer>\n</section>\n<section id=\"chat-view\"", "</footer>\n</div>\n"+r.faq+"\n</section>\n<section id=\"chat-view\"", 1)
+	if footer != "" {
+		b = strings.Replace(b, "</section>\n<section id=\"chat-view\"", "</div>\n"+r.faq+"\n"+footer+"\n</section>\n<section id=\"chat-view\"", 1)
+	} else {
+		b = strings.Replace(b, "</footer>\n</section>\n<section id=\"chat-view\"", "</footer>\n</div>\n"+r.faq+"\n</section>\n<section id=\"chat-view\"", 1)
+	}
 	b = r.localizeHTML(b, lang)
 
 	var scripts []string

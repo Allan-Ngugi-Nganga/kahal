@@ -75,7 +75,7 @@ function ensureStyles(): void {
   const l = document.createElement("link");
   l.id = "video-css";
   l.rel = "stylesheet";
-  l.href = "/static/video.css?v=0.4.43";
+  l.href = "/static/video.css?v=0.4.44";
   document.head.appendChild(l);
 }
 function b64(bytes: Uint8Array): string {
@@ -162,7 +162,14 @@ function configure(info: { enabled?: boolean; open?: boolean; opens_at?: string;
       ? fill(host.t("video.waiting"), { n: String(info.waiting) })
       : host.t("video.night"))
     : fill(host.t("video.opens"), { time: opens });
-  btn.title = fill(host.t("video.hours"), { start: opens, end: closes, tz });
+  if (videoOpen) {
+    btn.removeAttribute("title");
+    btn.removeAttribute("aria-description");
+  } else {
+    const hours = fill(host.t("video.hours"), { start: opens, end: closes, tz });
+    btn.title = hours;
+    btn.setAttribute("aria-description", hours);
+  }
   if (!wired) {
     wired = true;
     btn.addEventListener("click", () => void (async () => {
