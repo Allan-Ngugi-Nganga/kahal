@@ -57,13 +57,23 @@ let videoOpen = false;
 let starting = false;
 let wired = false;
 const CHUNK = 6000;
+const ICONS: Record<string, string> = {
+  mic: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>',
+  micOff: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/><path d="M3 3l18 18"/></svg>',
+  cam: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="7" width="12" height="10" rx="2"/><path d="m15 10 6-3v10l-6-3"/></svg>',
+  camOff: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="7" width="12" height="10" rx="2"/><path d="m15 10 6-3v10l-6-3"/><path d="M3 3l18 18"/></svg>',
+  flip: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8a8 8 0 0 1 15-2M20 4v4h-4"/><path d="M20 16a8 8 0 0 1-15 2M4 20v-4h4"/></svg>',
+  sound: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 10v4h4l5 4V6l-5 4H5Z"/><path d="m16 9 5 6m0-6-5 6"/></svg>',
+  next: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 5 9 7-9 7V5Z"/><path d="M19 5v14"/></svg>',
+  stop: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 14c5-4 11-4 16 0l-2 4-4-2v-3c-2-1-4-1-6 0v3l-4 2-2-4Z"/></svg>',
+};
 
 function ensureStyles(): void {
   if (document.getElementById("video-css")) return;
   const l = document.createElement("link");
   l.id = "video-css";
   l.rel = "stylesheet";
-  l.href = "/static/video.css?v=0.4.14";
+  l.href = "/static/video.css?v=0.4.15";
   document.head.appendChild(l);
 }
 function b64(bytes: Uint8Array): string {
@@ -199,6 +209,7 @@ async function prepare(): Promise<boolean> {
     overlay.setAttribute("aria-modal", "true");
     overlay.setAttribute("aria-label", host.t("video.night"));
     const box = el("div", "video-modal-box");
+    const kicker = el("div", "video-modal-kicker", host.t("video.night"));
     const title = el("div", "video-modal-title", host.t("video.ready"));
     const v = document.createElement("video");
     v.className = "video-modal-preview";
@@ -215,7 +226,7 @@ async function prepare(): Promise<boolean> {
     go.type = "button";
     go.addEventListener("click", () => finishModal(true));
     actions.append(cancel, go);
-    box.append(title, v, copy, actions);
+    box.append(kicker, title, v, copy, actions);
     overlay.appendChild(box);
     overlay.addEventListener("click", (ev) => { if (ev.target === overlay) finishModal(false); });
     modalKey = (ev) => { if (ev.key === "Escape") finishModal(false); };
@@ -264,18 +275,6 @@ function createStage(): void {
   remote.playsInline = true;
   const wait = el("div", "video-wait", host.t("video.searching"));
   wait.id = "video-wait";
-  const sound = el("button", "video-sound", host.t("video.sound"));
-  sound.type = "button";
-  sound.hidden = true;
-  sound.addEventListener("click", () => {
-    if (!remoteVideo) return;
-    remoteVideo.muted = false;
-    sound.hidden = true;
-    void remoteVideo.play().catch(() => {
-      remoteVideo!.muted = true;
-      sound.hidden = false;
-    });
-  });
   const local = document.createElement("video");
   local.id = "video-local";
   local.className = "video-local";
@@ -285,18 +284,32 @@ function createStage(): void {
   local.srcObject = stream;
   const ctrl = el("div", "video-ctrl");
   const mk = (act: string, key: string, cls = "") => {
-    const b = el("button", "video-ctl " + cls, host.t(key));
+    const b = el("button", "video-ctl " + cls);
     b.type = "button";
     b.dataset.act = act;
+    b.setAttribute("aria-label", host.t(key));
+    b.title = host.t(key);
+    b.innerHTML = ICONS[act] || "";
     ctrl.appendChild(b);
     return b;
   };
   const micB = mk("mic", "video.mic");
   const camB = mk("cam", "video.cam");
   const flipB = mk("flip", "video.flip");
-  const nextB = mk("next", "video.next", "primary");
-  const stopB = mk("stop", "video.stop");
+  const soundB = mk("sound", "video.sound", "video-sound");
+  const nextB = mk("next", "video.next", "next");
+  const stopB = mk("stop", "video.stop", "stop");
+  soundB.hidden = true;
   flipB.hidden = !/Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+  soundB.addEventListener("click", () => {
+    if (!remoteVideo) return;
+    remoteVideo.muted = false;
+    soundB.hidden = true;
+    void remoteVideo.play().catch(() => {
+      remoteVideo!.muted = true;
+      soundB.hidden = false;
+    });
+  });
   const setPressed = (b: HTMLButtonElement, on: boolean) => {
     b.classList.toggle("off", !on);
     b.setAttribute("aria-pressed", String(on));
@@ -306,6 +319,7 @@ function createStage(): void {
     if (!tr) return;
     micOn = !micOn;
     tr.enabled = micOn;
+    micB.innerHTML = ICONS[micOn ? "mic" : "micOff"];
     setPressed(micB, micOn);
   });
   camB.addEventListener("click", () => {
@@ -313,6 +327,7 @@ function createStage(): void {
     if (!tr) return;
     camOn = !camOn;
     tr.enabled = camOn;
+    camB.innerHTML = ICONS[camOn ? "cam" : "camOff"];
     setPressed(camB, camOn);
   });
   flipB.addEventListener("click", () => void flipCamera());
@@ -320,14 +335,13 @@ function createStage(): void {
   stopB.addEventListener("click", () => { stop(); host.leave(); });
   setPressed(micB, true);
   setPressed(camB, true);
-  ctrl.append();
-  wrap.append(remote, wait, sound, local, ctrl);
+  wrap.append(remote, wait, local, ctrl);
   chatView.insertBefore(wrap, messages);
   stage = wrap;
   remoteVideo = remote;
   localVideo = local;
   waitEl = wait;
-  soundBtn = sound;
+  soundBtn = soundB;
   document.body.classList.add("video-on");
 }
 
