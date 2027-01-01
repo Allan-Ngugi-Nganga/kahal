@@ -749,6 +749,8 @@ type testStats struct {
 	messages   int
 	longChats  int
 	countries  map[string]int
+	reason     string
+	mode       string
 }
 
 func (s *testStats) QueueJoin() {
@@ -756,10 +758,12 @@ func (s *testStats) QueueJoin() {
 	s.queueJoins++
 	s.mu.Unlock()
 }
-func (s *testStats) QueueAbandon(w time.Duration) {
+func (s *testStats) QueueAbandon(w time.Duration, reason, mode string) {
 	s.mu.Lock()
 	s.abandons++
 	s.wait += w
+	s.reason = reason
+	s.mode = mode
 	s.mu.Unlock()
 }
 func (s *testStats) PairFormed() {
@@ -835,5 +839,25 @@ func TestStatsHooks(t *testing.T) {
 	m.Disconnect(c.id)
 	if st.abandons != 1 || st.wait <= 0 {
 		t.Fatalf("abandons=%d wait=%v", st.abandons, st.wait)
+	}
+}
+
+func TestCancelRecordsExplicitAbandon(t *testing.T) {
+	m := New()
+	st := &testStats{}
+	m.SetStats(st)
+	a := newFake(1, "KE", "sa")
+	m.Connect(a)
+	if err := m.Find(a.id); err != nil {
+		t.Fatal(err)
+	}
+	m.Cancel(a.id)
+	if st.abandons != 1 || st.reason != "cancelled" || st.mode != "text" {
+		t.Fatalf("cancel stats abandons=%d reason=%q mode=%q", st.abandons, st.reason, st.mode)
+	}
+	// Disconnect after cancel must not double-count.
+	m.Disconnect(a.id)
+	if st.abandons != 1 {
+		t.Fatalf("disconnect after cancel abandons=%d", st.abandons)
 	}
 }

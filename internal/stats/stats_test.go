@@ -17,11 +17,12 @@ type memoryBackend struct {
 	mu        sync.Mutex
 	hashes    map[string]map[string]int64
 	sets      map[string]map[string]struct{}
+	hll       map[string]map[string]struct{}
 	sCardsErr error
 }
 
 func newMemoryBackend() *memoryBackend {
-	return &memoryBackend{hashes: map[string]map[string]int64{}, sets: map[string]map[string]struct{}{}}
+	return &memoryBackend{hashes: map[string]map[string]int64{}, sets: map[string]map[string]struct{}{}, hll: map[string]map[string]struct{}{}}
 }
 
 func (b *memoryBackend) HIncrBy(_ context.Context, key, field string, n int64) error {
@@ -80,6 +81,26 @@ func (b *memoryBackend) SCard(_ context.Context, key string) (int64, error) {
 	return int64(len(b.sets[key])), nil
 }
 
+func (b *memoryBackend) PFAdd(_ context.Context, key string, members []string) error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	h := b.hll[key]
+	if h == nil {
+		h = map[string]struct{}{}
+		b.hll[key] = h
+	}
+	for _, m := range members {
+		h[m] = struct{}{}
+	}
+	return nil
+}
+
+func (b *memoryBackend) PFCount(_ context.Context, key string) (int64, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return int64(len(b.hll[key])), nil
+}
+
 func TestStoreAggregatesAndReport(t *testing.T) {
 	now := time.Date(2026, 12, 30, 17, 15, 0, 0, time.UTC) // 20:15 EAT
 	b := newMemoryBackend()
@@ -93,8 +114,8 @@ func TestStoreAggregatesAndReport(t *testing.T) {
 	s.MessageRelayed()
 	s.ChatEnded(61 * time.Second)
 	s.ChatEnded(30 * time.Second)
-	s.QueueAbandon(4 * time.Second)
-	s.QueueAbandon(6 * time.Second)
+	s.QueueAbandon(4*time.Second, "disconnected", "text")
+	s.QueueAbandon(6*time.Second, "cancelled", "video")
 	s.CountrySeen("ke")
 	s.CountrySeen("KE")
 	s.CountrySeen("US")
@@ -104,6 +125,9 @@ func TestStoreAggregatesAndReport(t *testing.T) {
 	s.ObserveOnline(7)
 	// A later sample must not lower the daily peak.
 	s.ObserveOnline(15)
+	s.UniqueVisitor("visitor-a")
+	s.UniqueVisitor("visitor-b")
+	s.UniqueVisitor("visitor-a")
 
 	rep, err := s.Report(context.Background(), now)
 	if err != nil {
@@ -113,7 +137,10 @@ func TestStoreAggregatesAndReport(t *testing.T) {
 	if got.Date != "2026-12-30" || got.LandingViews != 1 || got.QueueJoins != 2 ||
 		got.QueueAbandons != 2 || got.AvgWaitBeforeLeavingSeconds != 5 ||
 		got.PairsFormed != 1 || got.MessagesRelayed != 3 || got.ChatsOver1Min != 1 ||
-		got.PeakConcurrentUsers != 15 || got.CountriesSeen != 2 {
+		got.PeakConcurrentUsers != 15 || got.CountriesSeen != 2 || got.UniqueVisitors != 2 ||
+		got.QueueAbandonsCancelled != 1 || got.QueueAbandonsDisconnected != 1 ||
+		got.QueueAbandonsText != 1 || got.QueueAbandonsVideo != 1 ||
+		got.QueueWaitLt10s != 2 {
 		t.Fatalf("today = %+v", got)
 	}
 	if rep.Yesterday.Date != "2026-12-29" || rep.Yesterday.QueueJoins != 0 {
@@ -176,6 +203,7 @@ func fakeValkey(t *testing.T) string {
 	var mu sync.Mutex
 	hashes := map[string]map[string]int64{}
 	sets := map[string]map[string]struct{}{}
+	hll := map[string]map[string]struct{}{}
 	go func() {
 		for {
 			conn, err := ln.Accept()
@@ -244,6 +272,18 @@ func fakeValkey(t *testing.T) string {
 						}
 					case "SCARD":
 						fmt.Fprintf(c, ":%d\r\n", len(sets[args[1]]))
+					case "PFADD":
+						h := hll[args[1]]
+						if h == nil {
+							h = map[string]struct{}{}
+							hll[args[1]] = h
+						}
+						for _, m := range args[2:] {
+							h[m] = struct{}{}
+						}
+						fmt.Fprintf(c, ":1\r\n")
+					case "PFCOUNT":
+						fmt.Fprintf(c, ":%d\r\n", len(hll[args[1]]))
 					default:
 						fmt.Fprintf(c, "-ERR unknown cmd %s\r\n", cmd)
 					}
@@ -264,7 +304,7 @@ func TestValkeyBackendRoundTrip(t *testing.T) {
 	s.QueueJoin()
 	s.PairFormed()
 	s.MessageRelayed()
-	s.QueueAbandon(3 * time.Second)
+	s.QueueAbandon(3*time.Second, "disconnected", "text")
 	s.CountrySeen("KE")
 	s.ObserveOnline(9)
 	rep, err := s.Report(context.Background(), now)
@@ -335,6 +375,15 @@ func (b *flakyBackend) HGetAll(ctx context.Context, key string) (map[string]stri
 func (b *flakyBackend) SCard(ctx context.Context, key string) (int64, error) {
 	return b.inner.SCard(ctx, key)
 }
+func (b *flakyBackend) PFAdd(ctx context.Context, key string, members []string) error {
+	if err := b.allowWrite(); err != nil {
+		return err
+	}
+	return b.inner.PFAdd(ctx, key, members)
+}
+func (b *flakyBackend) PFCount(ctx context.Context, key string) (int64, error) {
+	return b.inner.PFCount(ctx, key)
+}
 
 func TestFlushRetainsCountersDuringOutage(t *testing.T) {
 	now := time.Date(2026, 12, 30, 17, 15, 0, 0, time.UTC)
@@ -347,7 +396,7 @@ func TestFlushRetainsCountersDuringOutage(t *testing.T) {
 	s.MessageRelayed()
 	s.CountrySeen("KE")
 	s.ObserveOnline(5)
-	s.QueueAbandon(2 * time.Second)
+	s.QueueAbandon(2*time.Second, "disconnected", "text")
 	if err := s.Flush(ctx); err == nil {
 		t.Fatal("flush during outage unexpectedly succeeded")
 	}
@@ -357,7 +406,7 @@ func TestFlushRetainsCountersDuringOutage(t *testing.T) {
 	s.QueueJoin()
 	s.CountrySeen("US")
 	s.ObserveOnline(8)
-	s.QueueAbandon(4 * time.Second)
+	s.QueueAbandon(4*time.Second, "disconnected", "text")
 	b.recover()
 	rep, err := s.Report(ctx, now)
 	if err != nil {
