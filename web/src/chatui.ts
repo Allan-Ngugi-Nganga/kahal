@@ -23,7 +23,7 @@ function ensureStyles(): void {
   const l = document.createElement("link");
   l.id = "chatui-css";
   l.rel = "stylesheet";
-  l.href = "/static/chatui.css?v=0.4.19";
+  l.href = "/static/chatui.css?v=0.4.20";
   document.head.appendChild(l);
 }
 function closePicker(): void {
@@ -169,7 +169,6 @@ function init(): void {
   const messagesEl = document.getElementById("messages");
   if (!messagesEl) return;
   initComposer();
-  initPrefs();
   document.addEventListener("pointerdown", (ev) => {
     if (!panel) return;
     const t = ev.target as Node;
