@@ -643,6 +643,11 @@ func (s *Server) handleMessage(c *client, raw []byte) {
 		ID         string          `json:"id"`
 		Mime       string          `json:"mime"`
 		DurMS      int             `json:"dur_ms"`
+		Mode       string          `json:"mode"`
+		Public     bool            `json:"public"`
+		Name       string          `json:"name"`
+		Token      string          `json:"token"`
+		Policy     string          `json:"policy"`
 		Chunks     int             `json:"chunks"`
 		Seq        int             `json:"seq"`
 	}
@@ -683,6 +688,14 @@ func (s *Server) handleMessage(c *client, raw []byte) {
 		err = s.match.FindVoice(c.id)
 	case "cancel":
 		s.match.Cancel(c.id)
+	case "invite_create":
+		err = s.match.CreateInvite(c.id, in.Mode, in.Public, in.Name)
+	case "invite_join":
+		err = s.match.JoinInvite(c.id, in.Token)
+	case "invite_next":
+		err = s.match.InviteNext(c.id, in.Policy)
+	case "invite_close":
+		err = s.match.CloseInvite(c.id)
 	case "key":
 		err = s.match.RelayKey(c.id, in.Key)
 	case "msg":
@@ -772,6 +785,14 @@ func (s *Server) sendError(c *client, err error) {
 		msg = "Video chat is closed right now."
 	case errors.Is(err, match.ErrSignalInvalid), errors.Is(err, match.ErrSignalTooLarge):
 		msg = "Video could not connect."
+	case errors.Is(err, match.ErrInviteClosed):
+		msg = "This invite link has ended."
+	case errors.Is(err, match.ErrInviteFull):
+		msg = "This room is full right now."
+	case errors.Is(err, match.ErrInviteEmpty):
+		msg = "No one is waiting yet."
+	case errors.Is(err, match.ErrInviteBusy):
+		msg = "Finish the current chat first."
 	}
 	s.sendJSON(c, map[string]any{"type": "error", "message": msg})
 }

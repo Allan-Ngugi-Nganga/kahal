@@ -115,6 +115,7 @@ let voice: VoiceApi | null = null;
 let video: VideoApi | null = null;
 let voiceCall: any = null;
 let customStickers: any = null;
+let invite: any = null;
 let videoMode = false;
 let voiceMode = false;
 
@@ -610,6 +611,13 @@ function showPartnerLeft(messagesCount = 0): void {
 }
 
 async function startMatch(msg: any): Promise<void> {
+  invite?.onMatched?.();
+  if (!inChat) {
+    landing.hidden = true;
+    document.body.classList.add("in-chat");
+    chatView.hidden = false;
+    inChat = true;
+  }
   finishMatch();
   voice?.reset();
   const nextVideo = msg?.mode === "video";
@@ -805,8 +813,16 @@ function handleFrame(msg: any): void {
       updateHeader();
       renderMessages();
       break;
+    case "invite_created":
+    case "invite_lobby":
+    case "invite_queue":
+    case "invite_waiting":
+    case "invite_closed":
+      invite?.handleFrame(msg);
+      break;
     case "error":
       if (msg.message) showToast(String(msg.message), 3000);
+      invite?.onError?.(String(msg.message || ""));
       break;
   }
 }
@@ -917,6 +933,29 @@ async function connectWS(token?: string | null): Promise<void> {
     retry = Math.min(retry * 2, 15000);
   };
   ws.onerror = () => ws?.close();
+}
+
+async function ensureWS(): Promise<boolean> {
+  if (wsOpen) return true;
+  const token = await getTurnstileToken();
+  if (token === null) {
+    showToast(t("toast.verify_failed"), 3000);
+    return false;
+  }
+  const turn = document.getElementById("turnstile");
+  if (turn) turn.hidden = true;
+  await connectWS(token);
+  for (let i = 0; i < 120; i++) {
+    if (wsOpen) return true;
+    await new Promise((r) => window.setTimeout(r, 100));
+  }
+  return false;
+}
+
+async function prepareInvite(mode: string): Promise<boolean> {
+  if (mode === "video") return video ? await video.prepare() : false;
+  if (mode === "voice") return voiceCall ? await voiceCall.prepare() : false;
+  return true;
 }
 
 async function sendMessage(): Promise<void> {
@@ -1062,7 +1101,7 @@ function loadSharePassport(): Promise<void> {
     const existing = (window as any).KahalSharePassport;
     if (existing) { resolve(); return; }
     const s = document.createElement("script");
-    s.src = "/static/sharepassport.js?v=0.4.52";
+    s.src = "/static/sharepassport.js?v=0.4.53";
     s.onload = () => resolve();
     s.onerror = () => reject(new Error("share script"));
     document.head.appendChild(s);
@@ -1283,6 +1322,15 @@ function init(): void {
     leave: () => leaveToLanding(),
     state: () => ({ paired, sessionKey, pairId, ended, myPub, peerPub }),
   }) || null;
+  invite = (window as any).KahalInvite?.initInvite({
+    t,
+    tReplace,
+    toast: showToast,
+    wsSend,
+    ensureWS,
+    prepare: prepareInvite,
+    goHome: () => leaveToLanding(),
+  }) || null;
   applyI18n();
   autoGrow();
   (window as any).KahalWorldMap?.initWorldMap($<SVGSVGElement>("worldmap"));
@@ -1345,6 +1393,8 @@ function init(): void {
   window.addEventListener("keydown", (ev) => {
     if (ev.key !== "Escape") return;
     if (document.querySelector("dialog[open]")) return;
+    const inviteRoot = document.getElementById("invite-root");
+    if (inviteRoot && !inviteRoot.hidden) return;
     if (inChat && !ended) { ev.preventDefault(); doNext(); }
   });
 
