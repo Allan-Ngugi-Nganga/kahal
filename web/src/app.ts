@@ -298,7 +298,8 @@ function updatePassportUI(): void {
   const entries = Object.entries(passport.countries).sort((a, b) => b[1] - a[1]);
   $<HTMLElement>("passport-countries-count").textContent = String(entries.length);
   const withCount = tReplace("chat.passport_count", { n: passport.total });
-  landingPassport.textContent = passport.total ? withCount : t("nav.passport");
+  const narrow = window.innerWidth <= 560;
+  landingPassport.textContent = passport.total && !narrow ? withCount : t("nav.passport");
   const box = $<HTMLElement>("passport-countries");
   box.textContent = "";
   for (const [code, n] of entries) {
@@ -1101,7 +1102,7 @@ function loadSharePassport(): Promise<void> {
     const existing = (window as any).KahalSharePassport;
     if (existing) { resolve(); return; }
     const s = document.createElement("script");
-    s.src = "/static/sharepassport.js?v=0.4.55";
+    s.src = "/static/sharepassport.js?v=0.4.56";
     s.onload = () => resolve();
     s.onerror = () => reject(new Error("share script"));
     document.head.appendChild(s);
@@ -1332,6 +1333,7 @@ function init(): void {
     goHome: () => leaveToLanding(),
   }) || null;
   applyI18n();
+  window.addEventListener("resize", () => updatePassportUI(), { passive: true });
   autoGrow();
   (window as any).KahalWorldMap?.initWorldMap($<SVGSVGElement>("worldmap"));
   initDialogs();
