@@ -241,3 +241,7 @@ Issues and pull requests are welcome. To report a security issue privately, see 
 ## License
 
 Apache-2.0. See [LICENSE](LICENSE).
+
+## Invite links
+
+Landing **Invite** opens an ephemeral room, either a single-use friend link or a public fan queue. Links use unguessable tokens at `/j/<token>` and live only in RAM. The host chooses text, voice or video; a private link pairs the first opener directly with the host, while a public queue lets the host pick randomly or first in line. Closing the host tab, stopping the room or two hours of inactivity ends the room and tells waiting guests. No database, cookies or message history are involved. Invite pages carry `noindex` and `no-referrer` headers.

@@ -68,6 +68,10 @@ var (
 	ErrVideoClosed       = errors.New("video chat is closed")
 	ErrSignalInvalid     = errors.New("invalid video signal")
 	ErrSignalTooLarge    = errors.New("video signal exceeds limit")
+	ErrInviteClosed      = errors.New("invite room is closed")
+	ErrInviteFull        = errors.New("invite queue is full")
+	ErrInviteEmpty       = errors.New("no one is waiting")
+	ErrInviteBusy        = errors.New("finish the current chat first")
 )
 
 var allowedVoiceMimes = map[string]bool{
@@ -201,6 +205,10 @@ type Matchmaker struct {
 	blocks map[string]map[string]time.Time
 	prefs  map[uint64]pref
 
+	invites      map[string]*inviteRoom
+	inviteByHost map[uint64]*inviteRoom
+	inviteByPeer map[uint64]*inviteRoom
+
 	// finished holds the last finished pair for each peer so a single rate
 	// frame can be accepted after partner_left. It is cleared on the next pair.
 	finished map[uint64]finishedPair
@@ -229,6 +237,9 @@ func New() *Matchmaker {
 		recent:       map[uint64]map[string]time.Time{},
 		blocks:       map[string]map[string]time.Time{},
 		prefs:        map[uint64]pref{},
+		invites:      map[string]*inviteRoom{},
+		inviteByHost: map[uint64]*inviteRoom{},
+		inviteByPeer: map[uint64]*inviteRoom{},
 		finished:     map[uint64]finishedPair{},
 		countryVibes: map[string]*CountryVibe{},
 		nextToken:    0,
@@ -283,6 +294,10 @@ func (m *Matchmaker) Disconnect(id uint64) {
 	delete(m.peers, id)
 	delete(m.finished, id)
 	delete(m.prefs, id)
+	delete(m.inviteByPeer, id)
+	if room := m.inviteByHost[id]; room != nil {
+		m.closeInviteLocked(room, false)
+	}
 	if w := m.waiters[id]; w != nil {
 		if m.stats != nil {
 			m.stats.QueueAbandon(time.Since(w.enqueuedAt), "disconnected", w.mode)
@@ -298,6 +313,7 @@ func (m *Matchmaker) Disconnect(id uint64) {
 				pairID: pair.ID, partnerCountry: country(leaving), partnerKey: leaving.SessionKey(), msgs: msgs,
 			}
 			send(partner, map[string]any{"type": "partner_left", "messages": msgs})
+			m.lobbyForInviteHostLocked(partner.ID())
 		}
 	}
 }
@@ -307,6 +323,7 @@ func (m *Matchmaker) Disconnect(id uint64) {
 func (m *Matchmaker) Cancel(id uint64) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	m.leaveInviteLocked(id)
 	w := m.waiters[id]
 	if w == nil {
 		return
@@ -361,6 +378,7 @@ func (m *Matchmaker) FindMode(id uint64, mode, tag, lang string) error {
 	}
 	tag = normaliseTag(tag)
 	lang = normaliseLang(lang)
+	m.leaveInviteLocked(id)
 	m.prefs[id] = pref{tag: tag, lang: lang}
 	now := time.Now()
 	if m.isBannedLocked(p, now) {
@@ -1174,6 +1192,11 @@ func (m *Matchmaker) Skip(id uint64) error {
 	if partner != nil && partner.ID() != 0 {
 		m.finished[partner.ID()] = finishedPair{pairID: pair.ID, partnerCountry: country(p), partnerKey: p.SessionKey(), msgs: msgs}
 		send(partner, map[string]any{"type": "partner_left", "messages": msgs})
+		m.lobbyForInviteHostLocked(partner.ID())
+	}
+	if room := m.inviteByHost[id]; room != nil {
+		m.inviteLobbyFrameLocked(room)
+		return nil
 	}
 	pr := m.prefs[id]
 	return m.findLocked(p, mode, pr.tag, pr.lang)

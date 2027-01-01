@@ -35,7 +35,7 @@ import (
 	"github.com/Allan-Ngugi-Nganga/kahal/web"
 )
 
-var version = "0.4.52"
+var version = "0.4.53"
 
 const repoURL = "https://github.com/Allan-Ngugi-Nganga/kahal"
 
@@ -263,6 +263,8 @@ func main() {
 	})
 	public.HandleFunc("/static/style.css", asset("style.css", "text/css; charset=utf-8"))
 	public.HandleFunc("/static/app.js", asset("app.js", "application/javascript; charset=utf-8"))
+	public.HandleFunc("/static/invite.js", asset("static/invite.js", "application/javascript; charset=utf-8"))
+	public.HandleFunc("/static/invite.css", asset("static/invite.css", "text/css; charset=utf-8"))
 	public.HandleFunc("/static/voice.js", asset("static/voice.js", "application/javascript; charset=utf-8"))
 	public.HandleFunc("/static/voice.css", asset("static/voice.css", "text/css; charset=utf-8"))
 	public.HandleFunc("/static/turnstile.js", asset("static/turnstile.js", "application/javascript; charset=utf-8"))
@@ -298,6 +300,41 @@ func main() {
 	public.HandleFunc("/static/icon-512.png", asset("static/icon-512.png", "image/png"))
 	public.HandleFunc("/static/manifest.webmanifest", asset("static/manifest.webmanifest", "application/manifest+json"))
 	public.HandleFunc("/favicon.ico", asset("static/favicon.ico", "image/x-icon"))
+	public.HandleFunc("/api/invite/", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			w.Header().Set("Allow", http.MethodGet)
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		token := strings.TrimPrefix(r.URL.Path, "/api/invite/")
+		if token == "" || strings.Contains(token, "/") {
+			http.NotFound(w, r)
+			return
+		}
+		mode, public, name, waiting, ok := mm.InviteInfo(token)
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Cache-Control", "no-store")
+		if !ok {
+			w.WriteHeader(http.StatusNotFound)
+			_ = json.NewEncoder(w).Encode(map[string]any{"error": "invite closed"})
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"mode": mode, "public": public, "name": name, "waiting": waiting})
+	})
+	public.HandleFunc("/j/", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			http.NotFound(w, r)
+			return
+		}
+		token := strings.TrimPrefix(r.URL.Path, "/j/")
+		if len(token) < 16 || len(token) > 64 || strings.Contains(token, "/") {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("X-Robots-Tag", "noindex, nofollow")
+		w.Header().Set("Referrer-Policy", "no-referrer")
+		seoRenderer.HomeHandler("en", onLanding)(w, r)
+	})
 	public.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		if ended.Load() {
 			servePostmortem(w, pm, postmortemData{
