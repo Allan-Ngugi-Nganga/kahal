@@ -23,7 +23,7 @@ function ensureStyles(): void {
   const l = document.createElement("link");
   l.id = "chatui-css";
   l.rel = "stylesheet";
-  l.href = "/static/chatui.css?v=0.4.16";
+  l.href = "/static/chatui.css?v=0.4.17";
   document.head.appendChild(l);
 }
 function closePicker(): void {
@@ -169,6 +169,7 @@ function init(): void {
   const messagesEl = document.getElementById("messages");
   if (!messagesEl) return;
   initComposer();
+  initPrefs();
   document.addEventListener("pointerdown", (ev) => {
     if (!panel) return;
     const t = ev.target as Node;
@@ -246,4 +247,88 @@ function init(): void {
     else openPicker(r, mid);
   });
 }
+function initPrefs(): void {
+  if (document.getElementById("prefs")) return;
+  const hero = document.querySelector<HTMLElement>(".hero");
+  const note = document.getElementById("landing-note");
+  if (!hero || !note) return;
+  let tag = "";
+  let lang = "";
+  const tags: [string, string][] = [["", "Anyone"], ["tech", "Tech"], ["music", "Music"], ["football", "Football"], ["faith", "Faith"], ["study", "Study"]];
+  const langs: [string, string][] = [["", "Any language"], ["en", "English"], ["sw", "Kiswahili"], ["fr", "Français"]];
+  const wrap = document.createElement("div");
+  wrap.id = "prefs";
+  wrap.className = "prefs";
+  const toggle = document.createElement("button");
+  toggle.id = "prefs-toggle";
+  toggle.type = "button";
+  toggle.className = "prefs-toggle";
+  toggle.setAttribute("aria-expanded", "false");
+  const panel = document.createElement("div");
+  panel.id = "prefs-panel";
+  panel.className = "prefs-panel";
+  panel.hidden = true;
+  const summary = () => {
+    const bits: string[] = [];
+    if (tag) bits.push(tags.find((x) => x[0] === tag)?.[1] || tag);
+    if (lang) bits.push(langs.find((x) => x[0] === lang)?.[1] || lang);
+    toggle.textContent = bits.length ? "Match: " + bits.join(" · ") : "Match preferences";
+  };
+  const makeRow = (label: string, items: [string, string][], get: () => string, set: (v: string) => void) => {
+    const row = document.createElement("div");
+    row.className = "prefs-row";
+    const l = document.createElement("span");
+    l.className = "prefs-label";
+    l.textContent = label;
+    const group = document.createElement("div");
+    group.className = "prefs-options";
+    const btns: HTMLButtonElement[] = [];
+    for (const [value, text] of items) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "prefs-opt";
+      b.textContent = text;
+      b.dataset.value = value;
+      b.classList.toggle("on", value === get());
+      b.addEventListener("click", () => {
+        set(value);
+        for (const x of btns) x.classList.toggle("on", x.dataset.value === get());
+        summary();
+      });
+      btns.push(b);
+      group.appendChild(b);
+    }
+    row.append(l, group);
+    return row;
+  };
+  panel.append(
+    makeRow("Talk about", tags, () => tag, (v) => { tag = v; }),
+    makeRow("Language", langs, () => lang, (v) => { lang = v; }),
+  );
+  wrap.append(toggle, panel);
+  hero.insertBefore(wrap, note);
+  summary();
+  toggle.addEventListener("click", (ev) => {
+    ev.stopPropagation();
+    const open = panel.hidden;
+    panel.hidden = !open;
+    toggle.setAttribute("aria-expanded", String(open));
+  });
+  document.addEventListener("pointerdown", (ev) => {
+    if (panel.hidden) return;
+    const target = ev.target as Node;
+    if (!wrap.contains(target)) {
+      panel.hidden = true;
+      toggle.setAttribute("aria-expanded", "false");
+    }
+  });
+  document.addEventListener("keydown", (ev) => {
+    if (ev.key === "Escape" && !panel.hidden) {
+      panel.hidden = true;
+      toggle.setAttribute("aria-expanded", "false");
+    }
+  });
+  (window as any).KahalPrefs = { get: () => ({ tag, lang }) };
+}
+
 init();

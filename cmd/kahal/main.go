@@ -35,7 +35,7 @@ import (
 	"github.com/Allan-Ngugi-Nganga/kahal/web"
 )
 
-var version = "0.4.16"
+var version = "0.4.17"
 
 const repoURL = "https://github.com/Allan-Ngugi-Nganga/kahal"
 
@@ -229,13 +229,15 @@ func main() {
 			"turnstile_site_key": turnstileSiteKey,
 			"repo":               repoURL,
 			"version":            version,
-			"video": map[string]any{
-				"enabled":   videoSched.enabled,
-				"open":      videoSched.open(time.Now()),
-				"opens_at":  videoSched.opensAt(),
-				"closes_at": videoSched.closesAt(),
-				"timezone":  "EAT",
-			},
+		}
+		_, videoWaiting := mm.Waiting()
+		cfg["video"] = map[string]any{
+			"enabled":   videoSched.enabled,
+			"open":      videoSched.open(time.Now()),
+			"opens_at":  videoSched.opensAt(),
+			"closes_at": videoSched.closesAt(),
+			"timezone":  "EAT",
+			"waiting":   videoWaiting,
 		}
 		if !shutdownAt.IsZero() {
 			cfg["shutdown_at"] = shutdownAt.Format(time.RFC3339)
