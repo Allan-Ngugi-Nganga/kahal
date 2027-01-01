@@ -38,3 +38,8 @@ html[data-theme="daylight"] .earth,html[data-theme="forest"] .earth,html[data-th
 .landing .mode-slider{background:var(--out);box-shadow:0 2px 10px var(--cta-shadow)}
 .landing .mode-opt{color:var(--landing-muted)}
 .landing .mode-opt[aria-selected="true"]{color:var(--out-text)}
+.landing .hero-actions{width:min(100%,304px)}
+.landing .mode-switch{width:100%}
+.landing .hero-actions .mode-start{width:100%;min-width:0}
+html[data-theme="daylight"] .landing{background:radial-gradient(ellipse 85% 42% at 50% 0%,#eef5ff 0%,transparent 70%),linear-gradient(180deg,#ffffff 0%,#f8fafc 100%)}
+html[data-theme="sand"] .landing{background:radial-gradient(ellipse 85% 42% at 50% 0%,#f5e9da 0%,transparent 70%),linear-gradient(180deg,#fbf7f0 0%,#f7efe2 100%)}

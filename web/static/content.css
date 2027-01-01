@@ -1,5 +1,6 @@
-@font-face{font-family:Inter;font-style:normal;font-weight:100 900;font-display:swap;src:url(/static/inter.woff2?v=0.4.31) format("woff2")}
-.landing{overflow-y:auto;overflow-x:hidden}
+@font-face{font-family:Inter;font-style:normal;font-weight:100 900;font-display:swap;src:url(/static/inter.woff2?v=0.4.32) format("woff2")}
+.landing{overflow-y:auto;overflow-x:hidden;scrollbar-width:none;-ms-overflow-style:none}
+.landing::-webkit-scrollbar{display:none;width:0;height:0}
 .landing-screen{position:relative;height:100dvh;min-height:100dvh;overflow:hidden}
 *{box-sizing:border-box}
 body.content-page{margin:0;min-height:100vh;background:#000;color:#fff;color-scheme:dark;font:16px/1.65 Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;-webkit-font-smoothing:antialiased;--bg:#000;--text:#fff;--muted:#ffffffb3;--line:#ffffff1a;--accent:#2563eb}
@@ -41,13 +42,13 @@ body.content-page a:hover{color:#fff}
 .post-item time,.post-meta time{color:var(--muted);font-size:13px}
 .post-item p{margin:8px 0 0;color:var(--muted)}
 .empty-state{color:var(--muted);margin:36px 0}
-.seo-faq{position:relative;z-index:2;background:#000;color:#fff;padding:64px 20px 84px;border-top:1px solid #ffffff14;text-align:left}
+.seo-faq{position:relative;z-index:2;background:var(--bg);color:var(--text);padding:64px 20px 84px;border-top:1px solid var(--border);text-align:left}
 .seo-faq-in{max-width:700px;margin:0 auto}
 .seo-faq h2{font-size:24px;line-height:1.2;letter-spacing:-.02em;margin:0 0 18px}
-.seo-faq-item{padding:18px 0;border-bottom:1px solid #ffffff14}
+.seo-faq-item{padding:18px 0;border-bottom:1px solid var(--border)}
 .seo-faq-item h3{font-size:16px;line-height:1.35;margin:0 0 6px;font-weight:600}
-.seo-faq-item p{margin:0;color:#ffffffb3;font-size:15px;line-height:1.6}
-.seo-faq-links{margin:22px 0 0;font-size:13px;line-height:1.8;color:#ffffff80}
-.seo-faq-links a{color:#ffffffb3;text-decoration:none}
-.seo-faq-links a:hover{color:#fff}
+.seo-faq-item p{margin:0;color:var(--muted);font-size:15px;line-height:1.6}
+.seo-faq-links{margin:22px 0 0;font-size:13px;line-height:1.8;color:var(--muted)}
+.seo-faq-links a{color:var(--muted);text-decoration:none}
+.seo-faq-links a:hover{color:var(--text)}
 @media (max-width:600px){.content-main{padding:40px 18px 12px}.content-header,.content-footer{padding:16px 18px}.content-nav{gap:12px;font-size:12px}.content-lead{font-size:17px}.content-body{font-size:16px}.seo-faq{padding:52px 18px 68px}}
