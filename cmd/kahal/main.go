@@ -35,7 +35,7 @@ import (
 	"github.com/Allan-Ngugi-Nganga/kahal/web"
 )
 
-var version = "0.4.51"
+var version = "0.4.52"
 
 const repoURL = "https://github.com/Allan-Ngugi-Nganga/kahal"
 
@@ -202,6 +202,7 @@ func main() {
 			statsStore.LandingView()
 			_, cc := g.Identity(r.RemoteAddr, r.Header)
 			statsStore.CountrySeen(cc)
+			statsStore.UniqueVisitor(g.VisitorKey(r.RemoteAddr, r.Header))
 		}
 	}
 
