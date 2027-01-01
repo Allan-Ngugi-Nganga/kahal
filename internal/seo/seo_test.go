@@ -13,7 +13,7 @@ import (
 
 func newTestServer(t *testing.T) (*httptest.Server, *Renderer) {
 	t.Helper()
-	r, err := New("0.4.30")
+	r, err := New("0.4.31")
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
@@ -182,7 +182,7 @@ func TestLocalizedHomepagesHaveHreflangAndDirection(t *testing.T) {
 				!strings.Contains(body, `rel="canonical" href="https://kahal.space/`+lang+`/"`) {
 				t.Fatalf("canonical missing for %s", lang)
 			}
-			if !strings.Contains(body, `<link rel="stylesheet" href="/static/content.css?v=0.4.30">`) {
+			if !strings.Contains(body, `<link rel="stylesheet" href="/static/content.css?v=0.4.31">`) {
 				t.Fatal("content stylesheet missing")
 			}
 		})

@@ -1,0 +1,1 @@
+(function(){try{var k="kahal.theme",t=localStorage.getItem(k),ok=["midnight","daylight","forest","ocean","dusk","sand"];if(!t||ok.indexOf(t)<0)t=window.matchMedia&&window.matchMedia("(prefers-color-scheme: light)").matches?"daylight":"midnight";document.documentElement.dataset.theme=t;}catch(e){document.documentElement.dataset.theme="midnight";}})();
