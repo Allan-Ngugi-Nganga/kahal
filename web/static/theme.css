@@ -22,8 +22,10 @@ html[data-theme="sand"]{color-scheme:light;--bg:#fbf7f0;--frame:#f3ece1;--in:#e9
 .landing-footer{color:var(--landing-muted);text-shadow:none}
 .footer-live:hover,.footer-github:hover,.footer-support:hover{color:var(--landing-fg)}
 html[data-theme="forest"] .earth,html[data-theme="ocean"] .earth,html[data-theme="dusk"] .earth{display:block;mix-blend-mode:screen;opacity:.85}
-html[data-theme="daylight"] .earth,html[data-theme="sand"] .earth{display:block;filter:invert(1) hue-rotate(180deg) saturate(1.35) contrast(1.05) brightness(1.04);mix-blend-mode:multiply;opacity:.62}
-html[data-theme="daylight"] .landing-footer,html[data-theme="sand"] .landing-footer{text-shadow:0 1px 12px #ffffffd9,0 0 2px #fff}
+html[data-theme="daylight"] .earth,html[data-theme="sand"] .earth{display:block;filter:none;mix-blend-mode:normal;opacity:1}
+.earth{bottom:0}
+html[data-theme="daylight"] .landing-footer,html[data-theme="sand"] .landing-footer{color:#ffffffe6;text-shadow:0 1px 8px rgba(0,0,0,.9)}
+html[data-theme="daylight"] .landing-footer .footer-live:hover,html[data-theme="daylight"] .landing-footer a:hover,html[data-theme="sand"] .landing-footer .footer-live:hover,html[data-theme="sand"] .landing-footer a:hover{color:#fff}
 .theme-wrap{position:relative}
 .theme-btn{display:inline-flex;align-items:center;justify-content:center}
 .theme-btn svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round;display:block}
