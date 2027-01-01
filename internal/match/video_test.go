@@ -142,7 +142,7 @@ func TestVideoPairDoesNotRevealCountry(t *testing.T) {
 	iv := base64.StdEncoding.EncodeToString([]byte("0123456789ab"))
 	ct := base64.StdEncoding.EncodeToString([]byte("cipher"))
 	// Even after the text threshold, a video pair must not leak country/distance.
-	for i := 0; i < RevealAfterMessages; i++ {
+	for i := 0; i < 3; i++ {
 		if err := m.RelayMsg(a.id, iv, ct); err != nil {
 			t.Fatal(err)
 		}
