@@ -66,7 +66,7 @@ function ensureStyles(): void {
   const l = document.createElement("link");
   l.id = "voicecall-css";
   l.rel = "stylesheet";
-  l.href = "/static/voicecall.css?v=0.4.41";
+  l.href = "/static/voicecall.css?v=0.4.42";
   document.head.appendChild(l);
 }
 function b64(bytes: Uint8Array): string {
@@ -199,7 +199,7 @@ function playRemote(): void {
     p.catch(() => {
       if (!remoteAudio) return;
       remoteAudio.muted = true;
-      if (soundBtn) soundBtn.hidden = false;
+      if (soundBtn) { soundBtn.hidden = false; const it = (soundBtn as any).item as HTMLElement | undefined; if (it) it.hidden = false; }
       remoteAudio.play().catch(() => {});
     });
   }
@@ -220,29 +220,40 @@ function createStage(): void {
   audio.id = "voice-remote";
   audio.autoplay = true;
   const ctrl = el("div", "voice-ctrl");
-  const mk = (act: string, key: string, cls = "") => {
+  const pill = el("div", "ctl-pill");
+  ctrl.appendChild(pill);
+  const mk = (act: string, key: string, cls = "", showLabel = true) => {
+    const item = el("div", "ctl-item");
     const b = el("button", "voice-ctl " + cls);
     b.type = "button";
     b.dataset.act = act;
     b.setAttribute("aria-label", host.t(key));
     b.title = host.t(key);
     b.innerHTML = ICONS[act] || "";
-    ctrl.appendChild(b);
+    item.appendChild(b);
+    if (showLabel) item.appendChild(el("span", "ctl-label", host.t(key)));
+    (b as any).item = item;
+    pill.appendChild(item);
     return b;
   };
   const micB = mk("mic", "call.mic");
-  const soundB = mk("sound", "call.sound", "voice-sound");
+  const soundB = mk("sound", "call.sound", "voice-sound", false);
   const nextB = mk("next", "call.next", "next");
   const stopB = mk("stop", "call.stop", "stop");
-  soundB.hidden = true;
+  const hideItem = (b: HTMLButtonElement, on: boolean) => {
+    b.hidden = on;
+    const it = (b as any).item as HTMLElement | undefined;
+    if (it) it.hidden = on;
+  };
+  hideItem(soundB, true);
   soundB.addEventListener("click", () => {
     if (!remoteAudio) return;
     remoteAudio.muted = false;
-    soundB.hidden = true;
+    hideItem(soundB, true);
     remoteAudio.play().catch(() => {
       if (!remoteAudio) return;
       remoteAudio.muted = true;
-      soundB.hidden = false;
+      hideItem(soundB, false);
     });
   });
   const setPressed = (b: HTMLButtonElement, on: boolean) => {

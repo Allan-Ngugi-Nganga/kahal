@@ -75,7 +75,7 @@ function ensureStyles(): void {
   const l = document.createElement("link");
   l.id = "video-css";
   l.rel = "stylesheet";
-  l.href = "/static/video.css?v=0.4.41";
+  l.href = "/static/video.css?v=0.4.42";
   document.head.appendChild(l);
 }
 function b64(bytes: Uint8Array): string {
@@ -263,7 +263,7 @@ function playRemote(): void {
     p.catch(() => {
       if (!remoteVideo) return;
       remoteVideo.muted = true;
-      if (soundBtn) soundBtn.hidden = false;
+      if (soundBtn) { soundBtn.hidden = false; const it = (soundBtn as any).item as HTMLElement | undefined; if (it) it.hidden = false; }
       remoteVideo.play().catch(() => {});
     });
   }
@@ -300,26 +300,37 @@ function createStage(): void {
   local.setAttribute("aria-label", host.t("video.swap"));
   local.addEventListener("click", () => wrap.classList.toggle("swapped"));
   const ctrl = el("div", "video-ctrl");
-  const mk = (act: string, key: string, cls = "") => {
+  const pill = el("div", "ctl-pill");
+  ctrl.appendChild(pill);
+  const mk = (act: string, key: string, cls = "", showLabel = true) => {
+    const item = el("div", "ctl-item");
     const b = el("button", "video-ctl " + cls);
     b.type = "button";
     b.dataset.act = act;
     b.setAttribute("aria-label", host.t(key));
     b.title = host.t(key);
     b.innerHTML = ICONS[act] || "";
-    ctrl.appendChild(b);
+    item.appendChild(b);
+    if (showLabel) item.appendChild(el("span", "ctl-label", host.t(key)));
+    (b as any).item = item;
+    pill.appendChild(item);
     return b;
   };
   const micB = mk("mic", "video.mic");
   const camB = mk("cam", "video.cam");
   const flipB = mk("flip", "video.flip");
   const fsB = mk("fs", "video.fullscreen");
-  const soundB = mk("sound", "video.sound", "video-sound");
+  const soundB = mk("sound", "video.sound", "video-sound", false);
   const nextB = mk("next", "video.next", "next");
   const stopB = mk("stop", "video.stop", "stop");
-  soundB.hidden = true;
-  flipB.hidden = !/Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
-  fsB.hidden = !(document as any).fullscreenEnabled;
+  const hideItem = (b: HTMLButtonElement, on: boolean) => {
+    b.hidden = on;
+    const it = (b as any).item as HTMLElement | undefined;
+    if (it) it.hidden = on;
+  };
+  hideItem(soundB, true);
+  hideItem(flipB, !/Android|iPhone|iPad|iPod/i.test(navigator.userAgent));
+  hideItem(fsB, !(document as any).fullscreenEnabled);
   fsB.addEventListener("click", () => {
     if (document.fullscreenElement) {
       void document.exitFullscreen();
@@ -330,10 +341,10 @@ function createStage(): void {
   soundB.addEventListener("click", () => {
     if (!remoteVideo) return;
     remoteVideo.muted = false;
-    soundB.hidden = true;
+    hideItem(soundB, true);
     void remoteVideo.play().catch(() => {
       remoteVideo!.muted = true;
-      soundB.hidden = false;
+      hideItem(soundB, false);
     });
   });
   const setPressed = (b: HTMLButtonElement, on: boolean) => {

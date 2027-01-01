@@ -90,3 +90,10 @@ body.voice-on .peer-sub,body.video-on .peer-sub{flex-wrap:nowrap;overflow:hidden
 body.voice-on .peer-name,body.video-on .peer-name{max-width:110px}
 body.voice-on .text-btn,body.video-on .text-btn{padding:6px 3px}
 }
+
+.search-cancel{display:inline-flex;align-items:center;justify-content:center;height:34px;padding:0 18px;border-radius:999px;border:1px solid var(--border);color:var(--text);text-decoration:none;font:600 12px/1 Inter,system-ui,sans-serif;background:transparent}
+.search-cancel:hover{border-color:var(--out)}
+@media(min-width:720px){
+body:not(.video-on):not(.voice-on) .chat-view{max-width:840px;margin:16px auto;height:calc(100dvh - 32px);border:1px solid var(--border);border-radius:20px;overflow:hidden;background:var(--frame);box-shadow:0 24px 80px rgba(0,0,0,.35)}
+body:not(.video-on):not(.voice-on) .chat-header,body:not(.video-on):not(.voice-on) .composer{background:transparent}
+}
