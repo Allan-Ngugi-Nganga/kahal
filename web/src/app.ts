@@ -840,13 +840,7 @@ function renderLive(): void {
 function paintTelemetry(tData: Telemetry): void {
   lastTelemetry = tData;
   renderLive();
-  const n = Number(tData.online_count);
-  const c = Number(tData.countries_count);
   paintVibes(Array.isArray(tData.top_countries) ? tData.top_countries : []);
-  $<HTMLElement>("about-online").textContent = String(n);
-  $<HTMLElement>("about-pairs").textContent = String(Number(tData.active_pairs) || 0);
-  $<HTMLElement>("about-countries").textContent = String(c);
-  $<HTMLElement>("about-p99").textContent = (Number(tData.p99_ms) || 0).toFixed(1);
 }
 
 function findFrame(): any {
@@ -1059,7 +1053,7 @@ function loadSharePassport(): Promise<void> {
     const existing = (window as any).KahalSharePassport;
     if (existing) { resolve(); return; }
     const s = document.createElement("script");
-    s.src = "/static/sharepassport.js?v=0.4.49";
+    s.src = "/static/sharepassport.js?v=0.4.50";
     s.onload = () => resolve();
     s.onerror = () => reject(new Error("share script"));
     document.head.appendChild(s);
@@ -1175,7 +1169,6 @@ function initDialogs(): void {
       dlg?.close();
     });
   });
-  $<HTMLButtonElement>("about-open").addEventListener("click", () => $<HTMLDialogElement>("about-modal").showModal());
   vibesOpen.addEventListener("click", openVibes);
   landingPassport.addEventListener("click", openPassport);
   reportBtn.addEventListener("click", reportAndNext);
@@ -1350,7 +1343,6 @@ function init(): void {
     .then((r) => r.json())
     .then((c: Config) => {
       cfg = c || {};
-      if (cfg.repo) $<HTMLAnchorElement>("about-github").href = cfg.repo;
     })
     .catch(() => { cfg = {}; })
     .finally(() => {
