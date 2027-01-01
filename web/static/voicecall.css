@@ -1,14 +1,14 @@
 .voice-modal{position:fixed;inset:0;z-index:80;display:flex;align-items:center;justify-content:center;padding:18px;background:rgba(4,7,6,.82);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
-.voice-box{width:min(92vw,390px);background:linear-gradient(180deg,#0e1615 0%,#080c0c 100%);border:1px solid rgba(255,255,255,.1);border-radius:24px;padding:24px 22px 18px;color:#f4faf7;display:flex;flex-direction:column;align-items:center;gap:8px;text-align:center;box-shadow:0 28px 90px rgba(0,0,0,.62),inset 0 1px 0 rgba(255,255,255,.06)}
+.voice-box{width:min(92vw,390px);background:var(--bg);border:1px solid var(--border);border-radius:24px;padding:24px 22px 18px;color:var(--text);display:flex;flex-direction:column;align-items:center;gap:8px;text-align:center;box-shadow:0 28px 90px rgba(0,0,0,.35)}
 .voice-badge{width:56px;height:56px;border-radius:50%;display:flex;align-items:center;justify-content:center;color:#c7dcff;background:radial-gradient(circle at 35% 25%,rgba(59,130,246,.38),rgba(37,99,235,.08));border:1px solid rgba(96,165,250,.45);box-shadow:0 0 0 6px rgba(37,99,235,.07),0 10px 30px rgba(37,99,235,.22)}
 .voice-badge svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
-.voice-kicker{font:700 10px/1 Inter,system-ui,sans-serif;letter-spacing:.16em;text-transform:uppercase;color:rgba(169,189,178,.7)}
-.voice-title{font:700 22px/1.2 Inter,system-ui,sans-serif;letter-spacing:-.02em;margin:0;color:#fff}
-.voice-copy{margin:0;font-size:13px;line-height:1.5;color:rgba(238,247,241,.65);max-width:30ch}
+.voice-kicker{font:700 10px/1 Inter,system-ui,sans-serif;letter-spacing:.16em;text-transform:uppercase;color:var(--muted)}
+.voice-title{font:700 22px/1.2 Inter,system-ui,sans-serif;letter-spacing:-.02em;margin:0;color:var(--text)}
+.voice-copy{margin:0;font-size:13px;line-height:1.5;color:var(--muted);max-width:30ch}
 .voice-actions{display:flex;gap:8px;justify-content:center;margin-top:10px;width:100%}
-.voice-btn{flex:1;border:1px solid rgba(255,255,255,.16);background:transparent;color:#eef7f1;border-radius:999px;padding:10px 14px;font:600 13px/1 Inter,system-ui,sans-serif;cursor:pointer}
-.voice-btn.primary{background:#2563eb;border-color:#2563eb;color:#fff;box-shadow:0 8px 26px rgba(37,99,235,.32)}
-.voice-btn.primary:hover{background:#3b82f6}
+.voice-btn{flex:1;border:1px solid var(--border);background:transparent;color:var(--text);border-radius:999px;padding:10px 14px;font:600 13px/1 Inter,system-ui,sans-serif;cursor:pointer}
+.voice-btn.primary{background:var(--out);border-color:var(--out);color:var(--out-text);box-shadow:0 8px 26px var(--cta-shadow,#2563eb52)}
+.voice-btn.primary:hover{background:var(--cta-hover,#3b82f6)}
 .voice-stage{position:relative;flex:0 0 auto;width:100%;height:min(38dvh,330px);min-height:220px;background:radial-gradient(circle at 50% 38%,rgba(37,99,235,.2),transparent 58%),#060a09;overflow:hidden;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;color:#eef7f1}
 .voice-avatar{width:88px;height:88px;border-radius:50%;display:flex;align-items:center;justify-content:center;color:#c7dcff;background:radial-gradient(circle at 35% 25%,rgba(59,130,246,.32),rgba(37,99,235,.06));border:1px solid rgba(96,165,250,.35);box-shadow:0 0 0 10px rgba(37,99,235,.05)}
 .voice-avatar svg{width:34px;height:34px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}

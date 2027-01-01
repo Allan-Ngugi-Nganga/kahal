@@ -19,6 +19,10 @@ Anonymous 1-on-1 chat with a random stranger. No signup, end-to-end encrypted in
   <img src="docs/chat-desktop.png" alt="Kahal chat on desktop, with text and a voice note" width="540">
 </p>
 
+## Themes
+
+Six appearance themes: *Midnight*, *Daylight*, *Forest*, *Ocean*, *Dusk* and *Sand*. Pick one from the palette button in the landing header; the choice is stored in `localStorage` (`kahal.theme`) and applied before first paint. Styling uses CSS custom properties, with theme overrides in `/static/theme.css`.
+
 ## Why
 
 Kahal is one static Go binary with the web client embedded. It uses `gobwas/ws` over Linux epoll, keeps all state in memory, and needs no database, cache or message broker. It runs in rootless Docker on a 35W HP EliteDesk mini-PC (Ryzen 5 PRO 2400GE, 14 GiB RAM), behind Caddy and a Cloudflare Tunnel. The chat screen also supports optional end-to-end encrypted voice notes, a Report button, "good chat" ratings that feed a Country Vibes leaderboard, a local-only Passport, and a UI in 8 languages.
