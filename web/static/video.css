@@ -63,3 +63,9 @@ body.video-on .chat-view{grid-template-columns:minmax(0,1fr) 320px}
 .video-stage.swapped .video-remote[data-corner="tr"]{right:var(--pip-x);left:auto;top:var(--pip-top);bottom:auto}
 .video-stage.swapped .video-remote[data-corner="bl"]{left:var(--pip-x);right:auto;bottom:var(--pip-bottom);top:auto}
 .video-stage.swapped .video-remote[data-corner="br"]{right:var(--pip-x);left:auto;bottom:var(--pip-bottom);top:auto}
+
+@media(max-width:899px){
+  body.video-on .video-ctrl{position:fixed;left:0;right:0;bottom:0;z-index:40;padding:18px 10px calc(12px + env(safe-area-inset-bottom));background:linear-gradient(transparent,rgba(0,0,0,.78));pointer-events:none}
+  body.video-on .composer{padding-bottom:calc(94px + env(safe-area-inset-bottom))}
+  body.video-on.call-standby .messages{padding-bottom:calc(104px + env(safe-area-inset-bottom))}
+}
