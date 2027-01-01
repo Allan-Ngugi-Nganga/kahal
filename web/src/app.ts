@@ -381,19 +381,6 @@ function renderMessages(): void {
   messagesEl.textContent = "";
   const inner = document.createElement("div");
   inner.className = "messages-inner";
-  if (icebreaker && paired) {
-    const ice = document.createElement("div");
-    ice.className = "icebreaker-row";
-    const txt = document.createElement("span");
-    txt.textContent = icebreaker;
-    const nb = document.createElement("button");
-    nb.type = "button";
-    nb.className = "ice-next";
-    nb.textContent = "↻ " + t("chat.new_topic");
-    nb.addEventListener("click", nextIcebreaker);
-    ice.append(txt, nb);
-    inner.appendChild(ice);
-  }
   for (let i = 0; i < messages.length; i++) {
     const m = messages[i];
     const prev = i > 0 ? messages[i - 1] : null;
@@ -1095,7 +1082,7 @@ function loadSharePassport(): Promise<void> {
     const existing = (window as any).KahalSharePassport;
     if (existing) { resolve(); return; }
     const s = document.createElement("script");
-    s.src = "/static/sharepassport.js?v=0.4.27";
+    s.src = "/static/sharepassport.js?v=0.4.28";
     s.onload = () => resolve();
     s.onerror = () => reject(new Error("share script"));
     document.head.appendChild(s);
