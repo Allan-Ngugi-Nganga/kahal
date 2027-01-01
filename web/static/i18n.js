@@ -3,6 +3,13 @@ window.KAHAL_I18N = {
   en: {
     "age.title": "Are you 18 or older?", "age.copy": "This is an adults-only space. You must be 18 or older to chat.", "age.yes": "Yes, I'm 18+", "age.no": "No, I'm under 18",
     "chat.sticker": "Sticker",
+    "sticker.mine": "My stickers",
+    "sticker.import": "Import",
+    "sticker.remove": "Remove sticker",
+    "sticker.send": "Send sticker",
+    "sticker.hint": "Make stickers from your photos. They stay on this device.",
+    "sticker.saved": "Sticker saved",
+    "sticker.failed": "Could not use that sticker",
     "sticker.title": "Stickers",
     "mode.label": "Chat mode",
     "mode.text": "Text", "mode.voice": "Voice", "mode.video": "Video",

@@ -30,7 +30,7 @@ function ensureStyles(): void {
   const l = document.createElement("link");
   l.id = "chatui-css";
   l.rel = "stylesheet";
-  l.href = "/static/chatui.css?v=0.4.26";
+  l.href = "/static/chatui.css?v=0.4.27";
   document.head.appendChild(l);
 }
 function closePicker(): void {
@@ -131,7 +131,11 @@ function openStickerPanel(): void {
     });
     grid.appendChild(b);
   }
-  p.append(head, grid);
+  const mine = document.createElement("div");
+  mine.className = "sticker-mine";
+  const ks = (window as any).KahalStickers;
+  if (ks?.mountTray) ks.mountTray(mine, () => closePanel());
+  p.append(mine, head, grid);
   composer.prepend(p);
   panel = p;
   const sb = document.getElementById("sticker-btn");

@@ -55,3 +55,18 @@
 @media(max-width:390px){.sticker-grid{grid-template-columns:repeat(6,1fr)}.msg-row .sticker{width:84px;height:84px}}
 
 .endchat{display:flex;flex-direction:column;align-items:center;gap:7px;margin:18px auto 6px;max-width:520px;width:100%;text-align:center}.endchat-actions{display:flex;flex-wrap:wrap;justify-content:center;gap:6px}.endchat button{border:1px solid var(--border);background:var(--input);color:var(--text);border-radius:999px;padding:7px 12px;font-size:12px;font-weight:600}.endchat button.good{border-color:var(--out);color:var(--out);background:transparent}.endchat button.good.rated{color:var(--green);border-color:var(--green);opacity:.75}.endchat-footer{font-size:11px;color:var(--muted);line-height:1.5}.endchat-footer a,.endchat .linklike{border:0;background:transparent;color:var(--muted);text-decoration:underline;text-underline-offset:2px;font:inherit;font-size:11px;font-weight:500;padding:0;cursor:pointer}
+.sticker-mine{padding-bottom:8px;margin-bottom:4px;border-bottom:1px solid var(--border)}
+.sticker-mine-head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:4px 6px 8px}
+.sticker-mine-title{font:600 11px/1.2 Inter,system-ui,sans-serif;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+.sticker-import{border:1px solid var(--border);background:var(--frame);color:var(--text);border-radius:999px;padding:5px 10px;font:600 11px/1 Inter,system-ui,sans-serif;cursor:pointer;white-space:nowrap}
+.sticker-import:hover{border-color:var(--out)}
+.sticker-mine-grid{display:grid;grid-template-columns:repeat(6,1fr);gap:6px;padding:2px}
+.sticker-tile{position:relative;aspect-ratio:1}
+.sticker-tile .sticker-pick{width:100%;height:100%;padding:4px;border-radius:12px;border:1px solid var(--border);background:var(--input)}
+.sticker-del{position:absolute;top:-5px;right:-5px;width:19px;height:19px;border-radius:50%;border:0;background:var(--text);color:var(--bg);font:700 13px/1 Inter,system-ui,sans-serif;display:flex;align-items:center;justify-content:center;padding:0;cursor:pointer;box-shadow:0 2px 6px rgba(0,0,0,.2)}
+.sticker-add{border:1px dashed var(--border);border-radius:12px;background:transparent;color:var(--muted);font:600 10px/1.2 Inter,system-ui,sans-serif;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;cursor:pointer;padding:4px;aspect-ratio:1}
+.sticker-add b{font-size:20px;font-weight:400;line-height:1}
+.sticker-hint{font-size:11px;line-height:1.4;color:var(--muted);padding:6px 6px 2px}
+.sticker-hint[hidden]{display:none}
+.msg-row .sticker.sticker-custom{width:120px;height:120px;object-fit:contain;filter:drop-shadow(0 3px 6px rgba(0,0,0,.18));margin:2px 0}
+@media(max-width:390px){.msg-row .sticker.sticker-custom{width:104px;height:104px}}
