@@ -441,6 +441,7 @@ function renderMessages(): void {
       cancel.className = "search-cancel";
       cancel.href = "/";
       cancel.textContent = t("call.cancel");
+      cancel.addEventListener("click", (e) => { e.preventDefault(); leaveToLanding(); });
       card.appendChild(cancel);
       inner.appendChild(card);
     }
@@ -854,6 +855,14 @@ function wsSend(obj: unknown): boolean {
   return true;
 }
 
+function leaveToLanding(): void {
+  if (wsSend({ type: "cancel" })) {
+    window.setTimeout(() => window.location.assign("/"), 80);
+  } else {
+    window.location.assign("/");
+  }
+}
+
 function getTurnstileToken(): Promise<string | null> {
   return (window as any).KahalTurnstile?.getToken(cfg.turnstile_site_key || "", $<HTMLElement>("turnstile")) ?? Promise.resolve("");
 }
@@ -1053,7 +1062,7 @@ function loadSharePassport(): Promise<void> {
     const existing = (window as any).KahalSharePassport;
     if (existing) { resolve(); return; }
     const s = document.createElement("script");
-    s.src = "/static/sharepassport.js?v=0.4.50";
+    s.src = "/static/sharepassport.js?v=0.4.51";
     s.onload = () => resolve();
     s.onerror = () => reject(new Error("share script"));
     document.head.appendChild(s);
@@ -1262,7 +1271,7 @@ function init(): void {
     wsSend,
     startVoice: () => { void beginChat(false, true); },
     next: () => doNext(),
-    leave: () => window.location.reload(),
+    leave: () => leaveToLanding(),
     state: () => ({ paired, sessionKey, pairId, ended, myPub, peerPub }),
   }) || null;
   video = (window as any).KahalVideo?.initVideo({
@@ -1271,7 +1280,7 @@ function init(): void {
     wsSend,
     startVideo: () => { void beginChat(true); },
     next: () => doNext(),
-    leave: () => window.location.reload(),
+    leave: () => leaveToLanding(),
     state: () => ({ paired, sessionKey, pairId, ended, myPub, peerPub }),
   }) || null;
   applyI18n();

@@ -102,13 +102,12 @@ func (g *Guard) Key(clientIP string) string {
 // Identity returns an opaque per-boot session key and a country code. Proxy
 // headers are trusted only when the immediate peer is in TrustedCIDRs; no raw
 // IP is stored or logged.
-func (g *Guard) Identity(remoteAddr string, headers http.Header) (sessionKey, country string) {
+func (g *Guard) clientIP(remoteAddr string, headers http.Header) (string, net.IP) {
 	ip := parseIP(remoteAddr)
 	clientIP := ""
 	if ip != nil {
 		clientIP = ip.String()
 	}
-	country = "XX"
 	if g.isTrusted(ip) {
 		// Prefer Cloudflare's single client IP header when it is a valid IP.
 		if cf := parseIP(headers.Get("CF-Connecting-IP")); cf != nil {
@@ -126,15 +125,38 @@ func (g *Guard) Identity(remoteAddr string, headers http.Header) (sessionKey, co
 				break
 			}
 		}
+	}
+	if clientIP == "" {
+		clientIP = "unknown"
+	}
+	return clientIP, ip
+}
+
+func (g *Guard) Identity(remoteAddr string, headers http.Header) (sessionKey, country string) {
+	clientIP, ip := g.clientIP(remoteAddr, headers)
+	country = "XX"
+	if g.isTrusted(ip) {
 		cc := strings.ToUpper(strings.TrimSpace(headers.Get("CF-IPCountry")))
 		if validCountry(cc) {
 			country = cc
 		}
 	}
-	if clientIP == "" {
-		clientIP = "unknown"
-	}
 	return g.Key(clientIP), country
+}
+
+// VisitorKey returns a RAM-only daily-pseudonymous key for aggregate unique
+// visitor estimates. It is HMAC(bootSalt, clientIP + user agent); the raw IP
+// and the key are never logged or stored, and the stats store only feeds the
+// key into a daily HyperLogLog.
+func (g *Guard) VisitorKey(remoteAddr string, headers http.Header) string {
+	clientIP, _ := g.clientIP(remoteAddr, headers)
+	ua := strings.TrimSpace(headers.Get("User-Agent"))
+	mac := hmac.New(sha256.New, g.salt[:])
+	mac.Write([]byte("visit\x00"))
+	mac.Write([]byte(clientIP))
+	mac.Write([]byte{0})
+	mac.Write([]byte(ua))
+	return hex.EncodeToString(mac.Sum(nil))
 }
 
 func validCountry(c string) bool {

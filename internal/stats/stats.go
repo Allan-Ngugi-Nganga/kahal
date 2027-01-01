@@ -14,6 +14,7 @@ const (
 	dailyPrefix     = "kahal:stats:daily:"
 	hourlyPrefix    = "kahal:stats:hourly:"
 	countriesPrefix = "kahal:stats:countries:"
+	visitorsPrefix  = "kahal:stats:visitors:"
 	defaultInterval = 5 * time.Second
 )
 
@@ -38,6 +39,16 @@ type DayStats struct {
 	ChatsOver1Min               int64   `json:"chats_over_1min"`
 	PeakConcurrentUsers         int64   `json:"peak_concurrent_users"`
 	CountriesSeen               int64   `json:"countries_seen"`
+	UniqueVisitors              int64   `json:"unique_visitors"`
+	QueueAbandonsCancelled      int64   `json:"queue_abandons_cancelled"`
+	QueueAbandonsDisconnected   int64   `json:"queue_abandons_disconnected"`
+	QueueAbandonsText           int64   `json:"queue_abandons_text"`
+	QueueAbandonsVideo          int64   `json:"queue_abandons_video"`
+	QueueAbandonsVoice          int64   `json:"queue_abandons_voice"`
+	QueueWaitLt10s              int64   `json:"queue_abandon_wait_lt10s"`
+	QueueWait10To30s            int64   `json:"queue_abandon_wait_10_30s"`
+	QueueWait30To60s            int64   `json:"queue_abandon_wait_30_60s"`
+	QueueWait60sPlus            int64   `json:"queue_abandon_wait_60s_plus"`
 }
 
 // Report is the JSON returned by /admin/stats.
@@ -53,6 +64,7 @@ type dayDelta struct {
 	inc       map[string]int64
 	waitMS    int64
 	countries map[string]struct{}
+	visitors  map[string]struct{}
 	peak      int64
 }
 
@@ -121,7 +133,7 @@ func (s *Store) dayLocked(t time.Time) *dayDelta {
 	key := t.UTC().Format("2006-01-02")
 	d := s.daily[key]
 	if d == nil {
-		d = &dayDelta{inc: map[string]int64{}, countries: map[string]struct{}{}}
+		d = &dayDelta{inc: map[string]int64{}, countries: map[string]struct{}{}, visitors: map[string]struct{}{}}
 		s.daily[key] = d
 	}
 	return d
@@ -160,7 +172,23 @@ func (s *Store) QueueJoin() {
 	s.hourInc("queue_joins", 1)
 }
 
-func (s *Store) QueueAbandon(wait time.Duration) {
+// UniqueVisitor adds one privacy-preserving daily visitor key to a
+// HyperLogLog. The caller passes a RAM-only HMAC derived from the request
+// address and user agent; no raw address or stable person ID is stored.
+func (s *Store) UniqueVisitor(id string) {
+	if s == nil || strings.TrimSpace(id) == "" {
+		return
+	}
+	s.mu.Lock()
+	d := s.dayLocked(s.now())
+	if d.visitors == nil {
+		d.visitors = map[string]struct{}{}
+	}
+	d.visitors[id] = struct{}{}
+	s.mu.Unlock()
+}
+
+func (s *Store) QueueAbandon(wait time.Duration, reason, mode string) {
 	if wait < 0 {
 		wait = 0
 	}
@@ -171,6 +199,26 @@ func (s *Store) QueueAbandon(wait time.Duration) {
 	d := s.dayLocked(s.now())
 	d.inc["queue_abandons"]++
 	d.waitMS += wait.Milliseconds()
+	switch reason {
+	case "cancelled":
+		d.inc["queue_abandons_cancelled"]++
+	case "disconnected":
+		d.inc["queue_abandons_disconnected"]++
+	}
+	switch mode {
+	case "text", "video", "voice":
+		d.inc["queue_abandons_"+mode]++
+	}
+	switch {
+	case wait < 10*time.Second:
+		d.inc["queue_abandon_wait_lt10s"]++
+	case wait < 30*time.Second:
+		d.inc["queue_abandon_wait_10_30s"]++
+	case wait < 60*time.Second:
+		d.inc["queue_abandon_wait_30_60s"]++
+	default:
+		d.inc["queue_abandon_wait_60s_plus"]++
+	}
 	s.mu.Unlock()
 }
 
@@ -271,6 +319,16 @@ func (s *Store) flush(ctx context.Context, daily map[string]*dayDelta, hourly ma
 			}
 			d.countries = map[string]struct{}{}
 		}
+		if len(d.visitors) > 0 {
+			members := make([]string, 0, len(d.visitors))
+			for id := range d.visitors {
+				members = append(members, id)
+			}
+			if err := s.backend.PFAdd(ctx, visitorsPrefix+date, members); err != nil {
+				return err
+			}
+			d.visitors = map[string]struct{}{}
+		}
 	}
 	for date, h := range hourly {
 		key := hourlyPrefix + date
@@ -290,12 +348,12 @@ func (s *Store) flush(ctx context.Context, daily map[string]*dayDelta, hourly ma
 
 func mergeDaily(dst, src map[string]*dayDelta) {
 	for date, d := range src {
-		if len(d.inc) == 0 && d.waitMS == 0 && d.peak == 0 && len(d.countries) == 0 {
+		if len(d.inc) == 0 && d.waitMS == 0 && d.peak == 0 && len(d.countries) == 0 && len(d.visitors) == 0 {
 			continue
 		}
 		t := dst[date]
 		if t == nil {
-			t = &dayDelta{inc: map[string]int64{}, countries: map[string]struct{}{}}
+			t = &dayDelta{inc: map[string]int64{}, countries: map[string]struct{}{}, visitors: map[string]struct{}{}}
 			dst[date] = t
 		}
 		for field, n := range d.inc {
@@ -309,6 +367,12 @@ func mergeDaily(dst, src map[string]*dayDelta) {
 		}
 		for code := range d.countries {
 			t.countries[code] = struct{}{}
+		}
+		if t.visitors == nil {
+			t.visitors = map[string]struct{}{}
+		}
+		for id := range d.visitors {
+			t.visitors[id] = struct{}{}
 		}
 	}
 }
@@ -366,7 +430,11 @@ func (s *Store) report(ctx context.Context, now time.Time, flush bool) (Report, 
 		if err != nil {
 			return DayStats{}, err
 		}
-		return dayFromHash(date, hash, countries), nil
+		visitors, err := s.backend.PFCount(ctx, visitorsPrefix+date)
+		if err != nil {
+			return DayStats{}, err
+		}
+		return dayFromHash(date, hash, countries, visitors), nil
 	}
 	var err error
 	out.Today, err = load(utcToday)
@@ -419,7 +487,7 @@ func (s *Store) report(ctx context.Context, now time.Time, flush bool) (Report, 
 	return out, nil
 }
 
-func dayFromHash(date string, hash map[string]string, countries int64) DayStats {
+func dayFromHash(date string, hash map[string]string, countries, visitors int64) DayStats {
 	get := func(field string) int64 {
 		n, _ := strconv.ParseInt(hash[field], 10, 64)
 		return n
@@ -441,5 +509,15 @@ func dayFromHash(date string, hash map[string]string, countries int64) DayStats 
 		ChatsOver1Min:               get("chats_over_1min"),
 		PeakConcurrentUsers:         get("peak_concurrent_users"),
 		CountriesSeen:               countries,
+		UniqueVisitors:              visitors,
+		QueueAbandonsCancelled:      get("queue_abandons_cancelled"),
+		QueueAbandonsDisconnected:   get("queue_abandons_disconnected"),
+		QueueAbandonsText:           get("queue_abandons_text"),
+		QueueAbandonsVideo:          get("queue_abandons_video"),
+		QueueAbandonsVoice:          get("queue_abandons_voice"),
+		QueueWaitLt10s:              get("queue_abandon_wait_lt10s"),
+		QueueWait10To30s:            get("queue_abandon_wait_10_30s"),
+		QueueWait30To60s:            get("queue_abandon_wait_30_60s"),
+		QueueWait60sPlus:            get("queue_abandon_wait_60s_plus"),
 	}
 }

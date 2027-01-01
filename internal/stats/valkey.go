@@ -27,6 +27,8 @@ type Backend interface {
 	SAdd(ctx context.Context, key string, members []string) error
 	HGetAll(ctx context.Context, key string) (map[string]string, error)
 	SCard(ctx context.Context, key string) (int64, error)
+	PFAdd(ctx context.Context, key string, members []string) error
+	PFCount(ctx context.Context, key string) (int64, error)
 }
 
 // valkeyClient is a minimal RESP2 client. It deliberately has no third-party
@@ -215,6 +217,23 @@ func (b *valkeyBackend) HGetAll(ctx context.Context, key string) (map[string]str
 
 func (b *valkeyBackend) SCard(ctx context.Context, key string) (int64, error) {
 	reply, err := b.client.do(ctx, "SCARD", key)
+	if err != nil {
+		return 0, err
+	}
+	return asInt(reply), nil
+}
+
+func (b *valkeyBackend) PFAdd(ctx context.Context, key string, members []string) error {
+	if len(members) == 0 {
+		return nil
+	}
+	args := append([]string{"PFADD", key}, members...)
+	_, err := b.client.do(ctx, args...)
+	return err
+}
+
+func (b *valkeyBackend) PFCount(ctx context.Context, key string) (int64, error) {
+	reply, err := b.client.do(ctx, "PFCOUNT", key)
 	if err != nil {
 		return 0, err
 	}

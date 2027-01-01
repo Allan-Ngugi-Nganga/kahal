@@ -681,6 +681,8 @@ func (s *Server) handleMessage(c *client, raw []byte) {
 			return
 		}
 		err = s.match.FindVoice(c.id)
+	case "cancel":
+		s.match.Cancel(c.id)
 	case "key":
 		err = s.match.RelayKey(c.id, in.Key)
 	case "msg":

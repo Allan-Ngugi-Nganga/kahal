@@ -95,7 +95,7 @@ type Peer interface {
 // on the hot path and flush to durable storage asynchronously.
 type Stats interface {
 	QueueJoin()
-	QueueAbandon(wait time.Duration)
+	QueueAbandon(wait time.Duration, reason, mode string)
 	PairFormed()
 	MessageRelayed()
 	ChatEnded(duration time.Duration)
@@ -152,6 +152,7 @@ type finishedPair struct {
 type waiter struct {
 	peer       Peer
 	enqueuedAt time.Time
+	mode       string
 	tag        string
 	lang       string
 }
@@ -284,7 +285,7 @@ func (m *Matchmaker) Disconnect(id uint64) {
 	delete(m.prefs, id)
 	if w := m.waiters[id]; w != nil {
 		if m.stats != nil {
-			m.stats.QueueAbandon(time.Since(w.enqueuedAt))
+			m.stats.QueueAbandon(time.Since(w.enqueuedAt), "disconnected", w.mode)
 		}
 	}
 	m.removeWaiterLocked(id)
@@ -299,6 +300,22 @@ func (m *Matchmaker) Disconnect(id uint64) {
 			send(partner, map[string]any{"type": "partner_left", "messages": msgs})
 		}
 	}
+}
+
+// Cancel removes a peer from its waiting queue and records an explicit
+// cancellation. It is a no-op when the peer is not waiting.
+func (m *Matchmaker) Cancel(id uint64) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	w := m.waiters[id]
+	if w == nil {
+		return
+	}
+	if m.stats != nil {
+		m.stats.QueueAbandon(time.Since(w.enqueuedAt), "cancelled", w.mode)
+	}
+	m.removeWaiterLocked(id)
+	delete(m.prefs, id)
 }
 
 // Find leaves any current match and enqueues the peer in the text queue.
@@ -436,7 +453,7 @@ func (m *Matchmaker) findLocked(p Peer, mode, tag, lang string) error {
 			return nil
 		}
 	}
-	w := &waiter{peer: p, enqueuedAt: now, tag: tag, lang: lang}
+	w := &waiter{peer: p, enqueuedAt: now, mode: mode, tag: tag, lang: lang}
 	m.waiters[p.ID()] = w
 	*q = append(*q, w)
 	return nil
