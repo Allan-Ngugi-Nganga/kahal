@@ -23,7 +23,7 @@ function ensureStyles(): void {
   const l = document.createElement("link");
   l.id = "chatui-css";
   l.rel = "stylesheet";
-  l.href = "/static/chatui.css?v=0.4.23";
+  l.href = "/static/chatui.css?v=0.4.24";
   document.head.appendChild(l);
 }
 function closePicker(): void {
@@ -181,9 +181,9 @@ function initAgeGate(): void {
   box.setAttribute("aria-modal", "true");
   const card = document.createElement("div");
   card.className = "age-box";
-  const kicker = document.createElement("div");
-  kicker.className = "age-kicker";
-  kicker.textContent = "Kahal";
+  const badge = document.createElement("div");
+  badge.className = "age-badge";
+  badge.textContent = "18+";
   const title = document.createElement("h2");
   title.className = "age-title";
   title.textContent = tr("age.title", "Are you 18 or older?");
@@ -194,7 +194,8 @@ function initAgeGate(): void {
   actions.className = "age-actions";
   const no = document.createElement("button");
   no.type = "button";
-  no.textContent = tr("age.no", "No");
+  no.className = "quiet";
+  no.textContent = tr("age.no", "No, I'm under 18");
   const yes = document.createElement("button");
   yes.type = "button";
   yes.className = "primary";
@@ -229,8 +230,8 @@ function initAgeGate(): void {
     pending = null;
     if (target) target.click();
   });
-  actions.append(no, yes);
-  card.append(kicker, title, copy, actions);
+  actions.append(yes, no);
+  card.append(badge, title, copy, actions);
   box.appendChild(card);
   document.body.appendChild(box);
   document.addEventListener("click", handler, true);
