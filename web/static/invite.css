@@ -32,3 +32,7 @@
 .invite-btn:disabled{opacity:.5;cursor:not-allowed}
 @media(max-width:420px){.invite-card{padding:18px;border-radius:16px}.invite-link{flex-direction:column}.invite-link .invite-btn{width:100%}.invite-actions{flex-direction:column-reverse}.invite-actions .invite-btn{width:100%}}
 html.invite-mode #landing{display:none!important}
+.invite-qr{display:flex;flex-direction:column;align-items:center;gap:6px;margin:2px 0 2px}
+.invite-qr svg{display:block;width:160px;height:160px;padding:8px;border:1px solid var(--border);border-radius:12px;background:#fff}
+.invite-qr-cap{font:600 11px/1 Inter,system-ui,sans-serif;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+@media(max-height:720px){.invite-qr svg{width:132px;height:132px}}

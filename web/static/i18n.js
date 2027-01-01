@@ -120,6 +120,7 @@ window.KAHAL_I18N = {
     "invite.friend_live": "Send this to one friend. It works once.",
     "invite.copy_link": "Copy link",
     "invite.copied": "Link copied",
+    "invite.scan": "Scan to join",
     "invite.no_waiting": "No one waiting yet",
     "invite.waiting_n": "{n} waiting",
     "invite.friend_wait": "Waiting for your friend to open the link...",
