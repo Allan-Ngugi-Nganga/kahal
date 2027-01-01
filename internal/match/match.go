@@ -499,7 +499,7 @@ func (m *Matchmaker) RelayMsg(id uint64, ivB64, ciphertextB64 string) error {
 				send(pair.A, map[string]any{"type": "voice_ready"})
 				send(pair.B, map[string]any{"type": "voice_ready"})
 			}
-			if !pair.revealSent && pair.TextA >= RevealAfterMessages && pair.TextB >= RevealAfterMessages {
+			if !pair.revealSent && !pair.Video && pair.TextA >= RevealAfterMessages && pair.TextB >= RevealAfterMessages {
 				pair.revealSent = true
 				ca, cb := country(pair.A), country(pair.B)
 				dist := math.Round(DistanceKm(ca, cb)*10) / 10

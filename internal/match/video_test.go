@@ -132,6 +132,42 @@ func TestVideoSignalRelayAndValidation(t *testing.T) {
 	}
 }
 
+func TestVideoPairDoesNotRevealCountry(t *testing.T) {
+	m := New()
+	m.SetVideoGate(func() bool { return true })
+	a, b := newFake(1, "KE", "sa"), newFake(2, "US", "sb")
+	m.Connect(a)
+	m.Connect(b)
+	pairVideo(t, m, a, b)
+	iv := base64.StdEncoding.EncodeToString([]byte("0123456789ab"))
+	ct := base64.StdEncoding.EncodeToString([]byte("cipher"))
+	// Even after the text threshold, a video pair must not leak country/distance.
+	for i := 0; i < RevealAfterMessages; i++ {
+		if err := m.RelayMsg(a.id, iv, ct); err != nil {
+			t.Fatal(err)
+		}
+		b.next(t, "msg")
+		if err := m.RelayMsg(b.id, iv, ct); err != nil {
+			t.Fatal(err)
+		}
+		a.next(t, "msg")
+	}
+	for _, p := range []*fakePeer{a, b} {
+		deadline := time.After(30 * time.Millisecond)
+		for {
+			select {
+			case frame := <-p.ch:
+				if frame["type"] == "reveal" {
+					t.Fatalf("video pair leaked country: %v", frame)
+				}
+			case <-deadline:
+				goto nextPeer
+			}
+		}
+	nextPeer:
+	}
+}
+
 func TestSignalRejectedOnTextPair(t *testing.T) {
 	m := New()
 	a, b := newFake(1, "KE", "sa"), newFake(2, "US", "sb")
