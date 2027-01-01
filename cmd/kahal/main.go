@@ -35,7 +35,7 @@ import (
 	"github.com/Allan-Ngugi-Nganga/kahal/web"
 )
 
-var version = "0.4.25"
+var version = "0.4.26"
 
 const repoURL = "https://github.com/Allan-Ngugi-Nganga/kahal"
 
@@ -282,6 +282,7 @@ func main() {
 	public.HandleFunc("/static/support.css", asset("static/support.css", "text/css; charset=utf-8"))
 	public.HandleFunc("/static/support.js", asset("static/support.js", "application/javascript; charset=utf-8"))
 	public.HandleFunc("/static/content.css", asset("static/content.css", "text/css; charset=utf-8"))
+	public.HandleFunc("/static/stickers/", stickerAsset)
 	public.HandleFunc("/static/sponsors/", sponsorAsset)
 	public.HandleFunc("/support", serveSupport(supportTmpl, supportPage))
 	public.HandleFunc("/static/favicon.ico", asset("static/favicon.ico", "image/x-icon"))
@@ -441,6 +442,30 @@ func serveSupport(tmpl *template.Template, data supportData) http.HandlerFunc {
 		w.Header().Set("Cache-Control", "no-cache, must-revalidate")
 		_, _ = w.Write(buf.Bytes())
 	}
+}
+
+func stickerAsset(w http.ResponseWriter, r *http.Request) {
+	name := strings.TrimPrefix(r.URL.Path, "/static/stickers/")
+	base := strings.TrimSuffix(name, ".svg")
+	if !strings.HasSuffix(name, ".svg") || len(base) < 4 || len(base) > 8 {
+		http.NotFound(w, r)
+		return
+	}
+	for i := 0; i < len(base); i++ {
+		c := base[i]
+		if !(c >= '0' && c <= '9' || c >= 'a' && c <= 'f') {
+			http.NotFound(w, r)
+			return
+		}
+	}
+	b, err := web.FS.ReadFile("static/stickers/" + name)
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	w.Header().Set("Content-Type", "image/svg+xml")
+	w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+	_, _ = w.Write(b)
 }
 
 func sponsorAsset(w http.ResponseWriter, r *http.Request) {

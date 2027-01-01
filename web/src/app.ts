@@ -25,6 +25,7 @@ type ChatMsg = {
   text?: string;
   ts: number;
   voice?: VoiceClip;
+  sticker?: string;
   reply?: { text: string; self: boolean };
   reaction?: string;
 };
@@ -399,7 +400,16 @@ function renderMessages(): void {
     const row = document.createElement("div");
     row.className = `msg-row ${m.me ? "out" : "in"}${samePrev ? " same" : ""}`;
     if (m.id) row.dataset.msgId = m.id;
-    if (m.voice) {
+    if (m.sticker) {
+      const img = document.createElement("img");
+      img.className = "sticker";
+      img.src = "/static/stickers/" + m.sticker + ".svg";
+      img.alt = t("chat.sticker");
+      img.width = 92;
+      img.height = 92;
+      img.draggable = false;
+      row.appendChild(img);
+    } else if (m.voice) {
       row.appendChild(voice!.makeBubble(m.voice));
     } else {
       const bubble = document.createElement("div");
@@ -709,11 +719,12 @@ async function onMsgFrame(msg: any): Promise<void> {
       }
       return;
     }
-    if (!decoded.text) return;
+    if (!decoded.text && !decoded.sticker) return;
     messages.push({
       me: false,
       id: decoded.id || newId(),
       text: decoded.text,
+      sticker: decoded.sticker,
       ts: Date.now(),
       reply: decoded.reply ? { text: decoded.reply.text, self: decoded.reply.self } : undefined,
     });
@@ -948,6 +959,33 @@ async function sendMessage(): Promise<void> {
   }
 }
 
+async function sendSticker(id: string): Promise<void> {
+  const key = sessionKey;
+  if (!id || !paired || !key || !wsOpen) return;
+  const msgId = newId();
+  try {
+    sendCounter += 1;
+    const frame = await encryptMessage(key, "", sendCounter, { id: msgId, sticker: id });
+    if (key !== sessionKey || !paired) return;
+    if (!wsSend({ type: "msg", iv: frame.iv, data: frame.data })) return;
+    messages.push({
+      me: true,
+      id: msgId,
+      text: "",
+      sticker: id,
+      ts: Date.now(),
+    });
+    replyTo = null;
+    renderReplyBar();
+    voice?.onTextSent();
+    if (messages.length > 250) messages = messages.slice(-250);
+    renderMessages();
+    voice?.syncComposer();
+  } catch {
+    showToast(t("toast.encrypt_failed"));
+  }
+}
+
 async function sendReaction(target: ChatMsg, emoji: string): Promise<void> {
   const key = sessionKey;
   if (!target.id || !paired || !key || !wsOpen) return;
@@ -1041,7 +1079,7 @@ function loadSharePassport(): Promise<void> {
     const existing = (window as any).KahalSharePassport;
     if (existing) { resolve(); return; }
     const s = document.createElement("script");
-    s.src = "/static/sharepassport.js?v=0.4.25";
+    s.src = "/static/sharepassport.js?v=0.4.26";
     s.onload = () => resolve();
     s.onerror = () => reject(new Error("share script"));
     document.head.appendChild(s);
@@ -1206,6 +1244,7 @@ function init(): void {
     get: (id: string) => { const m = msgById(id); return m ? { id: m.id, text: m.text, me: m.me } : null; },
     reply: (id: string) => { const m = msgById(id); if (m) setReply(m); },
     react: (id: string, emoji: string) => { const m = msgById(id); if (m) void sendReaction(m, emoji); },
+    sendSticker: (id: string) => { void sendSticker(id); },
   };
   lang = detectLang();
   try { history.scrollRestoration = "manual"; } catch { /* ignore */ }

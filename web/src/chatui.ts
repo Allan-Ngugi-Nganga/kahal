@@ -3,6 +3,7 @@ type Api = {
   get(id: string): Msg | null;
   reply(id: string): void;
   react(id: string, emoji: string): void;
+  sendSticker?(id: string): void;
 };
 const api = () => (window as any).KahalChatUI as Api | undefined;
 function tr(key: string, fallback: string): string {
@@ -11,6 +12,7 @@ function tr(key: string, fallback: string): string {
   return dict[l]?.[key] ?? dict.en?.[key] ?? fallback;
 }
 const QUICK = ["👍", "❤️", "😂", "😮", "😢", "🙏"];
+const STICKERS = ["1f602", "1f979", "1f62d", "1f92f", "1f440", "1f525", "1f44c", "1f91d", "1f64f", "1f970", "1f60e", "1fae1", "1faf6", "1f973", "1f634", "1f914", "1f480", "1f60d"];
 const SETS: Record<string, string[]> = {
   "😀": ["😀", "😃", "😄", "😁", "😆", "😅", "😂", "🤣", "😊", "😇", "🙂", "😉", "😍", "🥰", "😘", "😋", "😜", "🤪", "🤨", "🧐", "🤓", "😎", "🥳", "😏", "😒", "😞", "😔", "😟", "😕", "🙁", "😣", "😖", "😫", "😩", "🥺", "😢", "😭", "😤", "😠", "😡", "🤯", "😳", "🥵", "🥶", "😱", "😨", "😰", "😥", "🤗", "🤔", "🤐", "😬", "🙄", "😴", "🤤", "😪", "😵", "🤒"],
   "👍": ["👍", "👎", "👌", "✌️", "🤞", "🤟", "🤘", "🤙", "👈", "👉", "👆", "👇", "☝️", "🙋", "🙌", "🤷", "🙏", "🤝", "👏", "💪", "🖐️", "👋", "✊", "👊", "☺️"],
@@ -28,7 +30,7 @@ function ensureStyles(): void {
   const l = document.createElement("link");
   l.id = "chatui-css";
   l.rel = "stylesheet";
-  l.href = "/static/chatui.css?v=0.4.25";
+  l.href = "/static/chatui.css?v=0.4.26";
   document.head.appendChild(l);
 }
 function closePicker(): void {
@@ -41,6 +43,8 @@ function closePanel(): void {
   panel = null;
   const b = document.getElementById("emoji-btn");
   if (b) b.setAttribute("aria-expanded", "false");
+  const sb = document.getElementById("sticker-btn");
+  if (sb) sb.setAttribute("aria-expanded", "false");
 }
 function openPanel(pick: (emoji: string) => void, mode: "react" | "compose"): void {
   closePanel();
@@ -93,6 +97,47 @@ function openPanel(pick: (emoji: string) => void, mode: "react" | "compose"): vo
   if (btn) btn.setAttribute("aria-expanded", "true");
   render(cats[0]);
 }
+function openStickerPanel(): void {
+  closePanel();
+  const composer = document.querySelector(".composer");
+  if (!composer) return;
+  const p = document.createElement("div");
+  p.className = "emoji-panel sticker-panel";
+  p.dataset.mode = "stickers";
+  p.setAttribute("role", "dialog");
+  p.setAttribute("aria-label", tr("sticker.title", "Stickers"));
+  const head = document.createElement("div");
+  head.className = "sticker-head";
+  head.textContent = tr("sticker.title", "Stickers");
+  const grid = document.createElement("div");
+  grid.className = "sticker-grid";
+  for (const id of STICKERS) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "sticker-pick";
+    b.title = tr("sticker.send", "Send sticker");
+    b.setAttribute("aria-label", tr("sticker.send", "Send sticker"));
+    const img = document.createElement("img");
+    img.src = "/static/stickers/" + id + ".svg";
+    img.alt = "";
+    img.width = 44;
+    img.height = 44;
+    img.draggable = false;
+    b.appendChild(img);
+    b.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      api()?.sendSticker?.(id);
+      closePanel();
+    });
+    grid.appendChild(b);
+  }
+  p.append(head, grid);
+  composer.prepend(p);
+  panel = p;
+  const sb = document.getElementById("sticker-btn");
+  if (sb) sb.setAttribute("aria-expanded", "true");
+}
+
 function insertEmoji(input: HTMLTextAreaElement, emoji: string): void {
   if (input.disabled) return;
   const v = input.value;
@@ -161,9 +206,27 @@ function initComposer(): void {
     }
     openPanel((e) => insertEmoji(input, e), "compose");
   });
+  const sbtn = document.createElement("button");
+  sbtn.id = "sticker-btn";
+  sbtn.type = "button";
+  sbtn.className = "mic-btn sticker-btn";
+  sbtn.title = tr("sticker.title", "Stickers");
+  sbtn.setAttribute("aria-label", tr("sticker.title", "Stickers"));
+  sbtn.setAttribute("aria-expanded", "false");
+  sbtn.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v11l-5 5H4V4Z"/><path d="m15 20v-5h5"/></svg>';
+  row.insertBefore(sbtn, document.getElementById("mic-btn") || send);
+  sbtn.addEventListener("click", (ev) => {
+    ev.stopPropagation();
+    if (panel && panel.dataset.mode === "stickers") {
+      closePanel();
+      return;
+    }
+    openStickerPanel();
+  });
   const sync = () => {
     btn.hidden = input.hidden || input.disabled;
-    if (btn.hidden) closePanel();
+    sbtn.hidden = input.hidden || input.disabled;
+    if (btn.hidden || sbtn.hidden) closePanel();
   };
   new MutationObserver(sync).observe(input, { attributes: true, attributeFilter: ["hidden", "disabled"] });
   sync();
@@ -324,7 +387,7 @@ function init(): void {
   document.addEventListener("pointerdown", (ev) => {
     if (!panel) return;
     const t = ev.target as Node;
-    if (panel.contains(t) || (t as Element).closest?.("#emoji-btn") || (t as Element).closest?.(".react-picker")) return;
+    if (panel.contains(t) || (t as Element).closest?.("#emoji-btn") || (t as Element).closest?.("#sticker-btn") || (t as Element).closest?.(".react-picker")) return;
     closePanel();
   });
   document.addEventListener("keydown", (ev) => {
