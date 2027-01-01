@@ -35,7 +35,7 @@ import (
 	"github.com/Allan-Ngugi-Nganga/kahal/web"
 )
 
-var version = "0.4.56"
+var version = "0.4.57"
 
 const repoURL = "https://github.com/Allan-Ngugi-Nganga/kahal"
 
@@ -293,6 +293,9 @@ func main() {
 	public.HandleFunc("/static/sponsors/", sponsorAsset)
 	public.HandleFunc("/support", serveSupport(supportTmpl, supportPage))
 	public.HandleFunc("/static/favicon.ico", asset("static/favicon.ico", "image/x-icon"))
+	public.HandleFunc("/static/favicon-16.png", asset("static/favicon-16.png", "image/png"))
+	public.HandleFunc("/static/favicon-32.png", asset("static/favicon-32.png", "image/png"))
+	public.HandleFunc("/static/favicon-48.png", asset("static/favicon-48.png", "image/png"))
 	public.HandleFunc("/static/favicon.svg", asset("static/favicon.svg", "image/svg+xml"))
 	public.HandleFunc("/static/favicon-16.svg", asset("static/favicon-16.svg", "image/svg+xml"))
 	public.HandleFunc("/static/apple-touch-icon.png", asset("static/apple-touch-icon.png", "image/png"))

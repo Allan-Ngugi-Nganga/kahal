@@ -244,6 +244,8 @@ function msgById(id: string): ChatMsg | undefined {
 }
 
 function updateHeader(): void {
+  const sub = peerDistance.closest(".peer-sub");
+  if (sub) sub.classList.toggle("off", !paired && !searching);
   peerFlag.textContent = revealed ? flagEmoji(peerCountry) : "··";
   peerName.textContent = revealed ? countryName(peerCountry) : t("chat.stranger");
   if (paired) {
@@ -606,7 +608,7 @@ function showPartnerLeft(messagesCount = 0): void {
   if (videoMode) video?.onPartnerLeft();
   if (voiceMode) voiceCall?.onPartnerLeft();
   reportBtn.disabled = reportedThisPair;
-  notice = { kind: "partner_left", messages: messagesCount };
+  notice = videoMode || voiceMode ? null : { kind: "partner_left", messages: messagesCount };
   updateHeader();
   renderMessages();
 }
@@ -1102,7 +1104,7 @@ function loadSharePassport(): Promise<void> {
     const existing = (window as any).KahalSharePassport;
     if (existing) { resolve(); return; }
     const s = document.createElement("script");
-    s.src = "/static/sharepassport.js?v=0.4.56";
+    s.src = "/static/sharepassport.js?v=0.4.57";
     s.onload = () => resolve();
     s.onerror = () => reject(new Error("share script"));
     document.head.appendChild(s);
