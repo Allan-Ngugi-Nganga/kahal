@@ -30,7 +30,7 @@ function ensureStyles(): void {
   const l = document.createElement("link");
   l.id = "chatui-css";
   l.rel = "stylesheet";
-  l.href = "/static/chatui.css?v=0.4.43";
+  l.href = "/static/chatui.css?v=0.4.44";
   document.head.appendChild(l);
 }
 function closePicker(): void {
@@ -377,6 +377,7 @@ function initModeSwitch(): void {
     vb.hidden = !vsrc || vsrc.hidden;
     vb.disabled = !vsrc || vsrc.disabled;
     if (vsrc?.title) vb.title = vsrc.title;
+    else vb.removeAttribute("title");
     if (current === "video" && vb.disabled) select("text");
     updateSlider();
   };
