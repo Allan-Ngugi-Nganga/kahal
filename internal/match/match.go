@@ -111,10 +111,11 @@ type Pair struct {
 	VoiceLastB     time.Time
 	VoiceActive    map[uint64]*voiceNote
 
-	// Video marks an Omegle-style video-night pair. Video mode uses the same
-	// encrypted text relay and a separate queue; media itself never touches the
-	// relay. SignalActive holds only chunk accounting while SDP is in flight.
+	// Video and Voice mark call pairs. Both use the same encrypted text relay
+	// and WebRTC signalling; media itself never touches the relay. SignalActive
+	// holds only chunk accounting while SDP is in flight.
 	Video        bool
+	Voice        bool
 	SignalActive map[uint64]*rtcSignal
 }
 
@@ -173,6 +174,7 @@ type Matchmaker struct {
 	peers      map[uint64]Peer
 	queue      []*waiter
 	videoQueue []*waiter
+	voiceQueue []*waiter
 	waiters    map[uint64]*waiter
 	pairByPeer map[uint64]*Pair
 	pairs      map[string]*Pair
@@ -302,9 +304,29 @@ func (m *Matchmaker) FindVideo(id uint64) error {
 	return m.FindWithPrefs(id, true, "", "")
 }
 
+// FindVoice enqueues a peer in the audio-only voice call queue.
+func (m *Matchmaker) FindVoice(id uint64) error {
+	return m.FindMode(id, "voice", "", "")
+}
+
 // FindWithPrefs is Find with optional soft preferences. Preferences are never
 // stored or logged; they are only compared in memory while waiting.
 func (m *Matchmaker) FindWithPrefs(id uint64, video bool, tag, lang string) error {
+	mode := "text"
+	if video {
+		mode = "video"
+	}
+	return m.FindMode(id, mode, tag, lang)
+}
+
+// FindMode leaves any current match and enqueues the peer in the queue for
+// mode: "text", "video" or "voice". Queues never mix.
+func (m *Matchmaker) FindMode(id uint64, mode, tag, lang string) error {
+	switch mode {
+	case "text", "video", "voice":
+	default:
+		return ErrBadFrame
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	p := m.peers[id]
@@ -321,7 +343,7 @@ func (m *Matchmaker) FindWithPrefs(id uint64, video bool, tag, lang string) erro
 	if pair, ok := m.pairByPeer[id]; ok && !m.canSkipLocked(pair, id, now) {
 		return ErrSkipCooldown
 	}
-	if video && !m.videoOpenLocked() {
+	if mode == "video" && !m.videoOpenLocked() {
 		return ErrVideoClosed
 	}
 	m.removeWaiterLocked(id)
@@ -337,21 +359,24 @@ func (m *Matchmaker) FindWithPrefs(id uint64, video bool, tag, lang string) erro
 			send(partner, map[string]any{"type": "partner_left", "messages": msgs})
 		}
 	}
-	err := m.findLocked(p, video, tag, lang)
+	err := m.findLocked(p, mode, tag, lang)
 	if err == nil && m.stats != nil {
 		m.stats.QueueJoin()
 	}
 	return err
 }
 
-func (m *Matchmaker) findLocked(p Peer, video bool, tag, lang string) error {
+func (m *Matchmaker) findLocked(p Peer, mode, tag, lang string) error {
 	now := time.Now()
 	if m.isBannedLocked(p, now) {
 		return ErrShadowBanned
 	}
 	q := &m.queue
-	if video {
+	switch mode {
+	case "video":
 		q = &m.videoQueue
+	case "voice":
+		q = &m.voiceQueue
 	}
 	wants := tag != "" || lang != ""
 	bestIdx := -1
@@ -383,7 +408,7 @@ func (m *Matchmaker) findLocked(p Peer, video bool, tag, lang string) error {
 		candidate := (*q)[bestIdx]
 		*q = append((*q)[:bestIdx], (*q)[bestIdx+1:]...)
 		delete(m.waiters, candidate.peer.ID())
-		m.createPairLocked(p, candidate.peer, video)
+		m.createPairLocked(p, candidate.peer, mode)
 		return nil
 	}
 	// No preference match yet. Once the oldest eligible waiter has waited long
@@ -398,7 +423,7 @@ func (m *Matchmaker) findLocked(p Peer, video bool, tag, lang string) error {
 		if now.Sub(w.enqueuedAt) >= PrefsFallback {
 			*q = append((*q)[:i], (*q)[i+1:]...)
 			delete(m.waiters, w.peer.ID())
-			m.createPairLocked(p, w.peer, video)
+			m.createPairLocked(p, w.peer, mode)
 			return nil
 		}
 	}
@@ -521,7 +546,7 @@ func (m *Matchmaker) recordRecentLocked(a, b Peer) {
 	add(b.ID(), a)
 }
 
-func (m *Matchmaker) createPairLocked(a, b Peer, video bool) {
+func (m *Matchmaker) createPairLocked(a, b Peer, mode string) {
 	if a == nil || b == nil || a.ID() == b.ID() {
 		return
 	}
@@ -538,7 +563,7 @@ func (m *Matchmaker) createPairLocked(a, b Peer, video bool) {
 		// to a time-derived id rather than failing a match.
 		idBytes = []byte(time.Now().UTC().Format("20060102150405.000"))
 	}
-	pair := &Pair{ID: hex.EncodeToString(idBytes), A: a, B: b, Started: time.Now(), Video: video}
+	pair := &Pair{ID: hex.EncodeToString(idBytes), A: a, B: b, Started: time.Now(), Video: mode == "video", Voice: mode == "voice"}
 	delete(m.finished, a.ID())
 	delete(m.finished, b.ID())
 	m.pairs[pair.ID] = pair
@@ -549,8 +574,8 @@ func (m *Matchmaker) createPairLocked(a, b Peer, video bool) {
 	// Do not send either side's country (or the derived distance) at match
 	// start. It is revealed only after both peers have sent a few messages.
 	matched := map[string]any{"type": "matched", "pair_id": pair.ID}
-	if video {
-		matched["mode"] = "video"
+	if mode == "video" || mode == "voice" {
+		matched["mode"] = mode
 	}
 	send(a, matched)
 	send(b, matched)
@@ -613,6 +638,7 @@ func (m *Matchmaker) removeWaiterLocked(peerID uint64) {
 	}
 	m.queue = drop(m.queue)
 	m.videoQueue = drop(m.videoQueue)
+	m.voiceQueue = drop(m.voiceQueue)
 }
 
 // RelayKey forwards an opaque ECDH public key to the current partner.
@@ -683,7 +709,7 @@ func (m *Matchmaker) RelayMsg(id uint64, ivB64, ciphertextB64 string) error {
 				send(pair.A, map[string]any{"type": "voice_ready"})
 				send(pair.B, map[string]any{"type": "voice_ready"})
 			}
-			if !pair.revealSent && !pair.Video && pair.TextA >= RevealAfterMessages && pair.TextB >= RevealAfterMessages {
+			if !pair.revealSent && !pair.Video && !pair.Voice && pair.TextA >= RevealAfterMessages && pair.TextB >= RevealAfterMessages {
 				pair.revealSent = true
 				ca, cb := country(pair.A), country(pair.B)
 				dist := math.Round(DistanceKm(ca, cb)*10) / 10
@@ -913,7 +939,7 @@ func (m *Matchmaker) RTCStart(id uint64, sigID string, chunks int, ivB64 string)
 	if pair == nil {
 		return ErrNotPaired
 	}
-	if !pair.Video {
+	if !pair.Video && !pair.Voice {
 		return ErrSignalInvalid
 	}
 	if pair.SignalActive == nil {
@@ -945,7 +971,7 @@ func (m *Matchmaker) RTCChunk(id uint64, sigID string, seq int, dataB64 string) 
 	if pair == nil {
 		return ErrNotPaired
 	}
-	if !pair.Video {
+	if !pair.Video && !pair.Voice {
 		return ErrSignalInvalid
 	}
 	active := pair.SignalActive[id]
@@ -976,7 +1002,7 @@ func (m *Matchmaker) RTCEnd(id uint64, sigID string) error {
 	if pair == nil {
 		return ErrNotPaired
 	}
-	if !pair.Video {
+	if !pair.Video && !pair.Voice {
 		return ErrSignalInvalid
 	}
 	active := pair.SignalActive[id]
@@ -1032,7 +1058,12 @@ func (m *Matchmaker) Skip(id uint64) error {
 	m.removeWaiterLocked(id)
 	msgs := pair.Msgs
 	partner := pair.other(id)
-	wasVideo := pair.Video
+	mode := "text"
+	if pair.Video {
+		mode = "video"
+	} else if pair.Voice {
+		mode = "voice"
+	}
 	m.removePairLocked(pair)
 	m.finished[id] = finishedPair{pairID: pair.ID, partnerCountry: country(partner), partnerKey: sessionKey(partner), msgs: msgs}
 	if partner != nil && partner.ID() != 0 {
@@ -1040,7 +1071,7 @@ func (m *Matchmaker) Skip(id uint64) error {
 		send(partner, map[string]any{"type": "partner_left", "messages": msgs})
 	}
 	pr := m.prefs[id]
-	return m.findLocked(p, wasVideo, pr.tag, pr.lang)
+	return m.findLocked(p, mode, pr.tag, pr.lang)
 }
 
 // canSkipLocked reports whether a paired peer has met the skip cooldown:
@@ -1175,6 +1206,13 @@ func (m *Matchmaker) Waiting() (text, video int) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return len(m.queue), len(m.videoQueue)
+}
+
+// WaitingVoice returns the number of live waiters in the voice call queue.
+func (m *Matchmaker) WaitingVoice() int {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return len(m.voiceQueue)
 }
 
 func sessionKey(p Peer) string {

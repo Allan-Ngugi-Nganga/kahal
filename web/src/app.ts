@@ -113,7 +113,9 @@ let reportedThisPair = false;
 
 let voice: VoiceApi | null = null;
 let video: VideoApi | null = null;
+let voiceCall: any = null;
 let videoMode = false;
+let voiceMode = false;
 
 let messages: ChatMsg[] = [];
 let replyTo: { id: string; text: string; self: boolean } | null = null;
@@ -464,7 +466,7 @@ function renderMessages(): void {
         const find = document.createElement("button");
         find.type = "button";
         find.textContent = t("chat.find_next");
-        find.addEventListener("click", () => startFind());
+        find.addEventListener("click", () => findAgain());
         actions.append(good, find, makeReportButton());
         const foot = document.createElement("div");
         foot.className = "endchat-footer";
@@ -493,7 +495,7 @@ function renderMessages(): void {
         const find = document.createElement("button");
         find.type = "button";
         find.textContent = t("chat.find_next");
-        find.addEventListener("click", () => startFind());
+        find.addEventListener("click", () => findAgain());
         const sep2 = document.createElement("span");
         sep2.className = "sep";
         sep2.textContent = "·";
@@ -535,6 +537,8 @@ function startSearchState(): void {
   voice?.reset();
   if (videoMode) video?.onSearching();
   else video?.stop();
+  if (voiceMode) voiceCall?.onSearching();
+  else voiceCall?.stop();
   clearCrypto();
   reportedThisPair = false;
   reportBtn.disabled = true;
@@ -559,8 +563,14 @@ function startSearchState(): void {
   renderMessages();
 }
 
-function startFind(asVideo = false): void {
+function findAgain(): void {
+  if (voiceMode) startFind(false, true);
+  else startFind();
+}
+
+function startFind(asVideo = false, asVoice = false): void {
   videoMode = asVideo;
+  voiceMode = asVoice;
   landing.hidden = true;
   document.body.classList.add("in-chat");
   chatView.hidden = false;
@@ -591,6 +601,7 @@ function showPartnerLeft(messagesCount = 0): void {
   ratedThisPair = false;
   voice?.reset();
   if (videoMode) video?.onPartnerLeft();
+  if (voiceMode) voiceCall?.onPartnerLeft();
   reportBtn.disabled = reportedThisPair;
   notice = { kind: "partner_left", messages: messagesCount };
   updateHeader();
@@ -601,8 +612,11 @@ async function startMatch(msg: any): Promise<void> {
   finishMatch();
   voice?.reset();
   const nextVideo = msg?.mode === "video";
+  const nextVoice = msg?.mode === "voice";
   if (videoMode && !nextVideo) video?.stop();
+  if (voiceMode && !nextVoice) voiceCall?.stop();
   videoMode = nextVideo;
+  voiceMode = nextVoice;
   clearCrypto();
   reportedThisPair = false;
   reportBtn.disabled = false;
@@ -660,6 +674,7 @@ async function acceptPeerKey(key: string, myPair = pairId): Promise<void> {
     renderMessages();
     input.focus();
     if (videoMode) video?.onSecure();
+    if (voiceMode) voiceCall?.onSecure();
   } catch {
     showToast(t("toast.key_derive_failed"), 3000);
   }
@@ -762,7 +777,8 @@ function handleFrame(msg: any): void {
     case "rtc_start":
     case "rtc_chunk":
     case "rtc_end":
-      video?.handleFrame(msg);
+      if (voiceMode) voiceCall?.handleFrame(msg);
+      else video?.handleFrame(msg);
       break;
     case "partner_left":
       showPartnerLeft(Number(msg.messages) || 0);
@@ -829,6 +845,7 @@ function paintTelemetry(tData: Telemetry): void {
 }
 
 function findFrame(): any {
+  if (voiceMode) return { type: "find_voice" };
   const p = (window as any).KahalPrefs?.get?.() || {};
   return { type: videoMode ? "find_video" : "find", tag: p.tag || "", lang: p.lang || "" };
 }
@@ -872,6 +889,10 @@ async function connectWS(token?: string | null): Promise<void> {
     if (videoMode) {
       video?.stop();
       videoMode = false;
+    }
+    if (voiceMode) {
+      voiceCall?.stop();
+      voiceMode = false;
     }
     if (paired) {
       finishMatch();
@@ -985,7 +1006,7 @@ function doNext(): void {
     wsSend({ type: "skip" });
     startSearchState();
   } else {
-    startFind(videoMode);
+    startFind(videoMode, voiceMode);
   }
 }
 function askNext(): void {
@@ -1020,7 +1041,7 @@ function loadSharePassport(): Promise<void> {
     const existing = (window as any).KahalSharePassport;
     if (existing) { resolve(); return; }
     const s = document.createElement("script");
-    s.src = "/static/sharepassport.js?v=0.4.24";
+    s.src = "/static/sharepassport.js?v=0.4.25";
     s.onload = () => resolve();
     s.onerror = () => reject(new Error("share script"));
     document.head.appendChild(s);
@@ -1203,6 +1224,15 @@ function init(): void {
     },
     state: () => ({ paired, sessionKey, pairId, ended }),
   }) || null;
+  voiceCall = (window as any).KahalVoiceCall?.initVoiceCall({
+    t,
+    toast: showToast,
+    wsSend,
+    startVoice: () => { void beginChat(false, true); },
+    next: () => doNext(),
+    leave: () => window.location.reload(),
+    state: () => ({ paired, sessionKey, pairId, ended, myPub, peerPub }),
+  }) || null;
   video = (window as any).KahalVideo?.initVideo({
     t,
     toast: showToast,
@@ -1220,13 +1250,13 @@ function init(): void {
   initIOSViewport();
 
   let startingChat = false;
-  async function beginChat(asVideo = false): Promise<void> {
+  async function beginChat(asVideo = false, asVoice = false): Promise<void> {
     if (startingChat || inChat) return;
     startingChat = true;
     const startBtn = $<HTMLButtonElement>("start");
     startBtn.disabled = true;
     landingNote("");
-    startFind(asVideo);
+    startFind(asVideo, asVoice);
     try {
       const token = await getTurnstileToken();
       if (token === null) {
@@ -1235,6 +1265,8 @@ function init(): void {
         pendingFind = false;
         video?.stop();
         videoMode = false;
+        voiceCall?.stop();
+        voiceMode = false;
         document.body.classList.remove("in-chat");
         chatView.hidden = true;
         landing.hidden = false;

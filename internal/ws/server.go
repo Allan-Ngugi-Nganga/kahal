@@ -676,6 +676,11 @@ func (s *Server) handleMessage(c *client, raw []byte) {
 			return
 		}
 		err = s.match.FindWithPrefs(c.id, true, in.Tag, in.Lang)
+	case "find_voice":
+		if !s.allowFindSkip(c.sessionKey, time.Now()) {
+			return
+		}
+		err = s.match.FindVoice(c.id)
 	case "key":
 		err = s.match.RelayKey(c.id, in.Key)
 	case "msg":

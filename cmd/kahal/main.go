@@ -35,7 +35,7 @@ import (
 	"github.com/Allan-Ngugi-Nganga/kahal/web"
 )
 
-var version = "0.4.24"
+var version = "0.4.25"
 
 const repoURL = "https://github.com/Allan-Ngugi-Nganga/kahal"
 
@@ -275,6 +275,8 @@ func main() {
 	public.HandleFunc("/static/chatui.js", asset("static/chatui.js", "application/javascript; charset=utf-8"))
 	public.HandleFunc("/static/chatui.css", asset("static/chatui.css", "text/css; charset=utf-8"))
 	public.HandleFunc("/static/video.js", asset("static/video.js", "application/javascript; charset=utf-8"))
+	public.HandleFunc("/static/voicecall.js", asset("static/voicecall.js", "application/javascript; charset=utf-8"))
+	public.HandleFunc("/static/voicecall.css", asset("static/voicecall.css", "text/css; charset=utf-8"))
 	public.HandleFunc("/static/video.css", asset("static/video.css", "text/css; charset=utf-8"))
 	public.HandleFunc("/static/sharepassport.js", asset("static/sharepassport.js", "application/javascript; charset=utf-8"))
 	public.HandleFunc("/static/support.css", asset("static/support.css", "text/css; charset=utf-8"))

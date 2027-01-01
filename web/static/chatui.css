@@ -34,3 +34,10 @@
 .age-actions .primary:hover{background:#3b82f6}
 .age-actions .quiet{border:0;background:transparent;color:rgba(238,247,241,.52);height:34px;font-size:12px;font-weight:500;padding:0}
 .age-actions .quiet:hover{color:#fff}
+.mode-switch{position:relative;display:flex;align-items:center;width:min(100%,304px);padding:4px;border-radius:999px;background:rgba(255,255,255,.075);border:1px solid rgba(255,255,255,.16);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);isolation:isolate}
+.mode-slider{position:absolute;top:4px;bottom:4px;left:4px;width:calc((100% - 8px) / 3);border-radius:999px;background:#f4faf7;box-shadow:0 2px 10px rgba(0,0,0,.28);transition:transform .22s cubic-bezier(.2,.8,.2,1);z-index:0}
+.mode-opt{position:relative;z-index:1;flex:1;border:0;background:transparent;color:rgba(255,255,255,.62);height:42px;border-radius:999px;font:600 13px/1 Inter,system-ui,sans-serif;cursor:pointer;transition:color .16s ease;white-space:nowrap}
+.mode-opt[aria-selected="true"]{color:#08110f}
+.mode-opt:disabled{opacity:.35;cursor:default}
+.mode-opt[hidden]{display:none}
+.mode-start{min-width:224px}
