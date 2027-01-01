@@ -23,7 +23,7 @@ function ensureStyles(): void {
   const l = document.createElement("link");
   l.id = "chatui-css";
   l.rel = "stylesheet";
-  l.href = "/static/chatui.css?v=0.4.22";
+  l.href = "/static/chatui.css?v=0.4.23";
   document.head.appendChild(l);
 }
 function closePicker(): void {
@@ -164,10 +164,84 @@ function initComposer(): void {
   sync();
 }
 
+function initAgeGate(): void {
+  const KEY = "kahal.age18";
+  let stored = false;
+  try { stored = sessionStorage.getItem(KEY) === "1"; } catch { /* private mode */ }
+  if (stored) return;
+  const tr = (key: string, fallback: string): string => {
+    const dict = ((window as any).KAHAL_I18N || {}) as Record<string, Record<string, string>>;
+    const l = (document.documentElement.lang || "en").slice(0, 2).toLowerCase();
+    return dict[l]?.[key] ?? dict.en?.[key] ?? fallback;
+  };
+  const box = document.createElement("div");
+  box.className = "age-modal";
+  box.hidden = true;
+  box.setAttribute("role", "dialog");
+  box.setAttribute("aria-modal", "true");
+  const card = document.createElement("div");
+  card.className = "age-box";
+  const kicker = document.createElement("div");
+  kicker.className = "age-kicker";
+  kicker.textContent = "Kahal";
+  const title = document.createElement("h2");
+  title.className = "age-title";
+  title.textContent = tr("age.title", "Are you 18 or older?");
+  const copy = document.createElement("p");
+  copy.className = "age-copy";
+  copy.textContent = tr("age.copy", "This is an adults-only space. You must be 18 or older to chat.");
+  const actions = document.createElement("div");
+  actions.className = "age-actions";
+  const no = document.createElement("button");
+  no.type = "button";
+  no.textContent = tr("age.no", "No");
+  const yes = document.createElement("button");
+  yes.type = "button";
+  yes.className = "primary";
+  yes.textContent = tr("age.yes", "Yes, I'm 18+");
+  let pending: HTMLButtonElement | null = null;
+  const close = () => {
+    box.hidden = true;
+    if (pending) pending.focus();
+  };
+  const onKey = (ev: KeyboardEvent) => {
+    if (ev.key === "Escape" && !box.hidden) close();
+  };
+  const handler = (ev: MouseEvent) => {
+    const target = (ev.target as Element | null)?.closest?.("#start, #video-start") as HTMLButtonElement | null;
+    if (!target || target.disabled) return;
+    let done = false;
+    try { done = sessionStorage.getItem(KEY) === "1"; } catch { /* ignore */ }
+    if (done) return;
+    ev.preventDefault();
+    ev.stopImmediatePropagation();
+    pending = target;
+    box.hidden = false;
+    yes.focus();
+  };
+  no.addEventListener("click", close);
+  yes.addEventListener("click", () => {
+    try { sessionStorage.setItem(KEY, "1"); } catch { /* ignore */ }
+    box.hidden = true;
+    document.removeEventListener("click", handler, true);
+    document.removeEventListener("keydown", onKey);
+    const target = pending;
+    pending = null;
+    if (target) target.click();
+  });
+  actions.append(no, yes);
+  card.append(kicker, title, copy, actions);
+  box.appendChild(card);
+  document.body.appendChild(box);
+  document.addEventListener("click", handler, true);
+  document.addEventListener("keydown", onKey);
+}
+
 function init(): void {
   ensureStyles();
   const messagesEl = document.getElementById("messages");
   if (!messagesEl) return;
+  initAgeGate();
   initComposer();
   document.addEventListener("pointerdown", (ev) => {
     if (!panel) return;

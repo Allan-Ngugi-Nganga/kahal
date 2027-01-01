@@ -75,7 +75,7 @@ function ensureStyles(): void {
   const l = document.createElement("link");
   l.id = "video-css";
   l.rel = "stylesheet";
-  l.href = "/static/video.css?v=0.4.22";
+  l.href = "/static/video.css?v=0.4.23";
   document.head.appendChild(l);
 }
 function b64(bytes: Uint8Array): string {

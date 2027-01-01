@@ -270,7 +270,7 @@ function updateHeader(): void {
   } else {
     peerDistance.textContent = t("chat.disconnected");
   }
-  sealBtn.textContent = seal || t("chat.encrypted");
+  sealBtn.textContent = t("chat.encrypted");
   updatePassportUI();
   voice?.updateChip();
   updateSkipCooldown();
@@ -1020,7 +1020,7 @@ function loadSharePassport(): Promise<void> {
     const existing = (window as any).KahalSharePassport;
     if (existing) { resolve(); return; }
     const s = document.createElement("script");
-    s.src = "/static/sharepassport.js?v=0.4.22";
+    s.src = "/static/sharepassport.js?v=0.4.23";
     s.onload = () => resolve();
     s.onerror = () => reject(new Error("share script"));
     document.head.appendChild(s);
@@ -1141,6 +1141,7 @@ function initDialogs(): void {
   vibesOpen.addEventListener("click", openVibes);
   landingPassport.addEventListener("click", openPassport);
   reportBtn.addEventListener("click", reportAndNext);
+  sealBtn.addEventListener("click", () => { if (seal) showToast(t("chat.seal_title") + " · " + seal); });
   $<HTMLButtonElement>("passport-share").addEventListener("click", () => void sharePassport());
 }
 
