@@ -143,7 +143,7 @@ window.KAHAL_I18N = {
     "invite.closed_title": "Room ended",
     "invite.closed_copy": "The host closed this room or the link expired.",
     "invite.expired": "This link is not active anymore.",
-    "common.close": "Close", "promo.evening": "Everyone's online tonight at 8 PM (EAT).", "chat.quiet": "It's quiet right now. Come back at 8, or send this link to a friend.", "chat.share_friend": "Share link", "share.title": "Kahal", "share.text": "Talk to a stranger. End-to-end encrypted."
+    "common.close": "Close", "promo.evening": "Everyone's online tonight at 8 PM (EAT).", "promo.local": "{time} your time", "chat.quiet": "It's quiet right now. Come back at {when}, or send this link to a friend.", "chat.share_friend": "Share link", "share.title": "Kahal", "share.text": "Talk to a stranger. End-to-end encrypted."
   },
   es: {
     "age.title": "¿Tienes 18 años o más?", "age.copy": "Este es un espacio solo para adultos. Debes tener 18 años o más para chatear.", "age.yes": "Sí, tengo 18+", "age.no": "No, soy menor de 18",
@@ -183,7 +183,7 @@ window.KAHAL_I18N = {
     "vibes.title": "Los países más amables esta noche", "vibes.copy": "Valoraciones reales de desconocidos que acaban de terminar una charla.", "vibes.empty": "Aún no hay charlas valoradas esta noche.",
     "about.title": "En vivo desde polaris", "about.copy": "Un mini-PC de 35 W en Nairobi. Cero base de datos, cero historial en disco, cero registros de IP.",
     "about.online": "en línea", "about.active_pairs": "parejas activas", "about.countries": "países", "about.p99": "p99 del relé (ms)", "about.cpu": "CPU %", "about.ram": "RAM MB", "about.temp": "temp °C",
-    "common.close": "Cerrar", "promo.evening": "Todos están en línea esta noche a las 8 PM (EAT).", "chat.quiet": "Está tranquilo ahora. Vuelve a las 8 o envía este enlace a un amigo.", "chat.share_friend": "Compartir enlace", "share.title": "Kahal", "share.text": "Habla con un desconocido. Cifrado de extremo a extremo."
+    "common.close": "Cerrar", "promo.evening": "Todos están en línea esta noche a las 8 PM (EAT).", "promo.local": "{time} en tu hora", "chat.quiet": "Está tranquilo ahora. Vuelve a las {when} o envía este enlace a un amigo.", "chat.share_friend": "Compartir enlace", "share.title": "Kahal", "share.text": "Habla con un desconocido. Cifrado de extremo a extremo."
   },
   pt: {
     "age.title": "Você tem 18 anos ou mais?", "age.copy": "Este é um espaço apenas para adultos. Você deve ter 18 anos ou mais para conversar.", "age.yes": "Sim, tenho 18+", "age.no": "Não, tenho menos de 18",
@@ -223,7 +223,7 @@ window.KAHAL_I18N = {
     "vibes.title": "Países mais simpáticos desta noite", "vibes.copy": "Avaliações reais de estranhos que acabaram de conversar.", "vibes.empty": "Ainda não há conversas avaliadas esta noite.",
     "about.title": "Ao vivo de polaris", "about.copy": "Um mini-PC de 35 W em Nairóbi. Zero banco de dados, zero histórico em disco, zero registros de IP.",
     "about.online": "online", "about.active_pairs": "pares ativos", "about.countries": "países", "about.p99": "p99 do relay (ms)", "about.cpu": "CPU %", "about.ram": "RAM MB", "about.temp": "temp °C",
-    "common.close": "Fechar", "promo.evening": "Todos estão online esta noite às 8 PM (EAT).", "chat.quiet": "Está calmo agora. Volta às 8 ou envia este link a um amigo.", "chat.share_friend": "Compartilhar link", "share.title": "Kahal", "share.text": "Fale com um estranho. Encriptado ponto a ponto."
+    "common.close": "Fechar", "promo.evening": "Todos estão online esta noite às 8 PM (EAT).", "promo.local": "{time} no seu horário", "chat.quiet": "Está calmo agora. Volta às {when} ou envia este link a um amigo.", "chat.share_friend": "Compartilhar link", "share.title": "Kahal", "share.text": "Fale com um estranho. Encriptado ponto a ponto."
   },
   fr: {
     "age.title": "Avez-vous 18 ans ou plus ?", "age.copy": "Cet espace est réservé aux adultes. Vous devez avoir 18 ans ou plus pour discuter.", "age.yes": "Oui, j'ai 18 ans ou plus", "age.no": "Non, j'ai moins de 18 ans",
@@ -263,7 +263,7 @@ window.KAHAL_I18N = {
     "vibes.title": "Les pays les plus sympas ce soir", "vibes.copy": "Vraies notes d'inconnus qui viennent de finir une discussion.", "vibes.empty": "Aucune discussion notée ce soir pour l'instant.",
     "about.title": "En direct de polaris", "about.copy": "Un mini-PC de 35 W à Nairobi. Zéro base de données, zéro historique sur disque, zéro journal d'IP.",
     "about.online": "en ligne", "about.active_pairs": "paires actives", "about.countries": "pays", "about.p99": "p99 du relais (ms)", "about.cpu": "CPU %", "about.ram": "RAM MB", "about.temp": "temp °C",
-    "common.close": "Fermer", "promo.evening": "Tout le monde est en ligne ce soir à 20 h (EAT).", "chat.quiet": "C'est calme pour l'instant. Reviens à 20 h ou envoie ce lien à un ami.", "chat.share_friend": "Partager le lien", "share.title": "Kahal", "share.text": "Parlez à un inconnu. Chiffré de bout en bout."
+    "common.close": "Fermer", "promo.evening": "Tout le monde est en ligne ce soir à 20 h (EAT).", "promo.local": "{time} chez vous", "chat.quiet": "C'est calme pour l'instant. Reviens à {when} ou envoie ce lien à un ami.", "chat.share_friend": "Partager le lien", "share.title": "Kahal", "share.text": "Parlez à un inconnu. Chiffré de bout en bout."
   },
   de: {
     "age.title": "Bist du 18 Jahre oder älter?", "age.copy": "Dies ist ein Ort nur für Erwachsene. Du musst 18 Jahre oder älter sein, um zu chatten.", "age.yes": "Ja, ich bin 18+", "age.no": "Nein, ich bin unter 18",
@@ -303,7 +303,7 @@ window.KAHAL_I18N = {
     "vibes.title": "Die freundlichsten Länder heute Nacht", "vibes.copy": "Echte Bewertungen von Fremden, die gerade ein Gespräch beendet haben.", "vibes.empty": "Heute Nacht noch keine bewerteten Gespräche.",
     "about.title": "Live von polaris", "about.copy": "Ein 35-W-Mini-PC in Nairobi. Keine Datenbank, keine Disk-Historie, keine IP-Protokolle.",
     "about.online": "online", "about.active_pairs": "aktive Paare", "about.countries": "Länder", "about.p99": "p99 Relay ms", "about.cpu": "CPU %", "about.ram": "RAM MB", "about.temp": "Temp °C",
-    "common.close": "Schließen", "promo.evening": "Heute Abend sind alle um 20 Uhr (EAT) online.", "chat.quiet": "Gerade ist es ruhig. Komm um 20 Uhr zurück oder schick diesen Link an eine Freundin oder einen Freund.", "chat.share_friend": "Link teilen", "share.title": "Kahal", "share.text": "Sprich mit einem Fremden. Ende-zu-Ende verschlüsselt."
+    "common.close": "Schließen", "promo.evening": "Heute Abend sind alle um 20 Uhr (EAT) online.", "promo.local": "{time} bei dir", "chat.quiet": "Gerade ist es ruhig. Komm um {when} zurück oder schick diesen Link an eine Freundin oder einen Freund.", "chat.share_friend": "Link teilen", "share.title": "Kahal", "share.text": "Sprich mit einem Fremden. Ende-zu-Ende verschlüsselt."
   },
   ja: {
     "age.title": "18歳以上ですか？", "age.copy": "ここは成人専用の場所です。チャットするには18歳以上である必要があります。", "age.yes": "はい、18歳以上です", "age.no": "いいえ、18歳未満です",
@@ -343,7 +343,7 @@ window.KAHAL_I18N = {
     "vibes.title": "今夜のフレンドリーな国", "vibes.copy": "チャットを終えたばかりの相手による実際の評価。", "vibes.empty": "今夜はまだ評価されたチャットがありません。",
     "about.title": "polarisからライブ", "about.copy": "ナイロビの35WミニPC。データベースなし、ディスク履歴なし、IPログなし。",
     "about.online": "オンライン", "about.active_pairs": "アクティブなペア", "about.countries": "国", "about.p99": "リレー p99 ms", "about.cpu": "CPU %", "about.ram": "RAM MB", "about.temp": "温度 °C",
-    "common.close": "閉じる", "promo.evening": "今夜8時（EAT）にみんなオンラインです。", "chat.quiet": "今は静かです。8時に戻るか、このリンクを友達に送ってください。", "chat.share_friend": "リンクを共有", "share.title": "Kahal", "share.text": "知らない人と話す。エンドツーエンド暗号化。"
+    "common.close": "閉じる", "promo.evening": "今夜8時（EAT）にみんなオンラインです。", "promo.local": "あなたの時間で{time}", "chat.quiet": "今は静かです。{when}に戻るか、このリンクを友達に送ってください。", "chat.share_friend": "リンクを共有", "share.title": "Kahal", "share.text": "知らない人と話す。エンドツーエンド暗号化。"
   },
   ar: {
     "age.title": "هل عمرك 18 سنة أو أكثر؟", "age.copy": "هذه مساحة للبالغين فقط. يجب أن يكون عمرك 18 سنة أو أكثر للدردشة.", "age.yes": "نعم، عمري 18+", "age.no": "لا، عمري أقل من 18",
@@ -383,7 +383,7 @@ window.KAHAL_I18N = {
     "vibes.title": "أودّ الدول هذه الليلة", "vibes.copy": "تقييمات حقيقية من أشخاص غرباء أنهوا محادثة للتو.", "vibes.empty": "لا توجد محادثات مقيّمة هذه الليلة بعد.",
     "about.title": "مباشر من polaris", "about.copy": "حاسوب مصغر بقوة 35 واط في نيروبي. بلا قاعدة بيانات، بلا سجل على القرص، بلا سجلات عناوين IP.",
     "about.online": "متصل", "about.active_pairs": "أزواج نشطة", "about.countries": "الدول", "about.p99": "وسيط p99 مللي ثانية", "about.cpu": "المعالج %", "about.ram": "الذاكرة MB", "about.temp": "الحرارة °C",
-    "common.close": "إغلاق", "promo.evening": "الجميع متصلون الليلة الساعة 8 مساءً (EAT).", "chat.quiet": "الوضع هادئ الآن. عُد الساعة 8 أو أرسل هذا الرابط لصديق.", "chat.share_friend": "مشاركة الرابط", "share.title": "Kahal", "share.text": "تحدث إلى شخص غريب. مشفر من الطرف إلى الطرف."
+    "common.close": "إغلاق", "promo.evening": "الجميع متصلون الليلة الساعة 8 مساءً (EAT).", "promo.local": "الساعة {time} بتوقيتك", "chat.quiet": "الوضع هادئ الآن. عُد الساعة {when} أو أرسل هذا الرابط لصديق.", "chat.share_friend": "مشاركة الرابط", "share.title": "Kahal", "share.text": "تحدث إلى شخص غريب. مشفر من الطرف إلى الطرف."
   },
   zh: {
     "age.title": "你满18岁了吗？", "age.copy": "这里是成人空间。你必须年满18岁才能聊天。", "age.yes": "是的，我已满18岁", "age.no": "不，我未满18岁",
@@ -423,6 +423,46 @@ window.KAHAL_I18N = {
     "vibes.title": "今晚最友善的国家/地区", "vibes.copy": "刚刚结束聊天的陌生人的真实评价。", "vibes.empty": "今晚还没有已评价的聊天。",
     "about.title": "来自 polaris 的实时状态", "about.copy": "内罗毕的一台 35W 迷你电脑。零数据库、零磁盘历史、零原始 IP 日志。",
     "about.online": "在线", "about.active_pairs": "活跃配对", "about.countries": "国家/地区", "about.p99": "中继 p99 毫秒", "about.cpu": "CPU %", "about.ram": "内存 MB", "about.temp": "温度 °C",
-    "common.close": "关闭", "promo.evening": "今晚 8 点（EAT）大家都在线。", "chat.quiet": "现在比较安静。8 点回来，或把链接发给朋友。", "chat.share_friend": "分享链接", "share.title": "Kahal", "share.text": "和陌生人聊天。端到端加密。"
+    "common.close": "关闭", "promo.evening": "今晚 8 点（EAT）大家都在线。", "promo.local": "你那里是 {time}", "chat.quiet": "现在比较安静。{when}回来，或把链接发给朋友。", "chat.share_friend": "分享链接", "share.title": "Kahal", "share.text": "和陌生人聊天。端到端加密。"
   }
 };
+
+
+(function () {
+  function dict() {
+    const all = window.KAHAL_I18N || {};
+    return all[document.documentElement.lang || "en"] || all.en || {};
+  }
+  function at8() {
+    const now = new Date();
+    return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), 17, 0));
+  }
+  function localPhrase() {
+    const d = at8();
+    if (d.getTimezoneOffset() === -180) return "";
+    const time = new Intl.DateTimeFormat(document.documentElement.lang || "en", { hour: "numeric", minute: "2-digit" }).format(d);
+    return (dict()["promo.local"] || "{time} your time").replace("{time}", time);
+  }
+  window.KahalAt8 = function () {
+    const local = localPhrase();
+    return local ? "8 PM EAT (" + local + ")" : "8 PM EAT";
+  };
+  window.KahalQuiet = function () {
+    return (dict()["chat.quiet"] || "").replace("{when}", window.KahalAt8());
+  };
+  function sync() {
+    const banner = document.querySelector(".promo-banner");
+    if (!banner) return;
+    const slot = document.getElementById("promo-local");
+    const local = localPhrase();
+    if (slot) slot.textContent = local ? "\u00b7 " + local : "";
+    document.documentElement.style.setProperty("--promo-h", banner.offsetHeight + "px");
+  }
+  function init() {
+    sync();
+    const banner = document.querySelector(".promo-banner");
+    if (banner && window.ResizeObserver) new ResizeObserver(sync).observe(banner);
+    if (window.MutationObserver) new MutationObserver(sync).observe(document.documentElement, { attributes: true, attributeFilter: ["lang"] });
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init); else init();
+})();

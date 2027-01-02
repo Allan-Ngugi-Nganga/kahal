@@ -35,7 +35,7 @@ import (
 	"github.com/Allan-Ngugi-Nganga/kahal/web"
 )
 
-var version = "0.4.60"
+var version = "0.4.61"
 
 const repoURL = "https://github.com/Allan-Ngugi-Nganga/kahal"
 
@@ -59,6 +59,48 @@ type sponsorConfig struct {
 
 type supportData struct {
 	Sponsor sponsorConfig
+}
+
+func landingSource(r *http.Request) string {
+	src := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("src")))
+	if src == "" {
+		src = strings.ToLower(strings.TrimSpace(r.URL.Query().Get("utm_source")))
+	}
+	switch src {
+	case "x", "twitter":
+		return "x"
+	case "tiktok":
+		return "tiktok"
+	case "instagram", "ig":
+		return "instagram"
+	case "share", "search", "direct":
+		return src
+	case "":
+	default:
+		return "other"
+	}
+	ref := r.Referer()
+	if ref == "" {
+		return "direct"
+	}
+	u, err := url.Parse(ref)
+	if err != nil {
+		return "direct"
+	}
+	host := strings.TrimPrefix(strings.ToLower(u.Hostname()), "www.")
+	switch {
+	case host == "x.com" || host == "twitter.com" || host == "t.co":
+		return "x"
+	case strings.HasSuffix(host, "tiktok.com"):
+		return "tiktok"
+	case strings.HasSuffix(host, "instagram.com") || host == "ig.me":
+		return "instagram"
+	case strings.Contains(host, "google.") || strings.Contains(host, "bing.") || strings.Contains(host, "duckduckgo.") || strings.Contains(host, "yahoo."):
+		return "search"
+	case host != "" && !strings.HasSuffix(host, "kahal.space"):
+		return "other"
+	}
+	return "direct"
 }
 
 func main() {
@@ -200,6 +242,7 @@ func main() {
 	onLanding := func(r *http.Request) {
 		if statsStore != nil {
 			statsStore.LandingView()
+			statsStore.SourceSeen(landingSource(r))
 			_, cc := g.Identity(r.RemoteAddr, r.Header)
 			statsStore.CountrySeen(cc)
 			statsStore.UniqueVisitor(g.VisitorKey(r.RemoteAddr, r.Header))

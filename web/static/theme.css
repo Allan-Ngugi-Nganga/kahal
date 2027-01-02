@@ -5,9 +5,10 @@ html[data-theme="ocean"]{color-scheme:dark;--bg:#04101a;--frame:#081926;--in:#12
 html[data-theme="dusk"]{color-scheme:dark;--bg:#100818;--frame:#1a0f26;--in:#322042;--in-text:#f8efff;--out:#9333ea;--out-text:#FFFFFF;--border:#2d1c3f;--input:#1c1029;--muted:#a794b8;--text:#f7efff;--green:#4ade80;--danger:#fb7185;--landing-bg:#100818;--landing-fg:#f7efff;--landing-muted:#b5a3c4;--landing-border:#c084fc24;--landing-panel:#1a0f26;--landing-hover:#c084fc14;--landing-shadow:0 16px 40px #00000080;--accent:#c084fc;--cta:#9333ea;--cta-hover:#a855f7;--cta-shadow:#9333ea52;--glow:#c084fc1f;--map-stroke:#c084fc1f;--landing-title:#f7efff}
 html[data-theme="sand"]{color-scheme:light;--bg:#fbf7f0;--frame:#f3ece1;--in:#e9dfd1;--in-text:#2a2118;--out:#b45309;--out-text:#FFFFFF;--border:#e2d5c3;--input:#f1e8dc;--muted:#7a6a58;--text:#2a2118;--green:#2f9e44;--danger:#d93025;--landing-bg:#fbf7f0;--landing-fg:#2a2118;--landing-muted:#6b5b48;--landing-border:#e2d5c3;--landing-panel:#fffaf3;--landing-hover:#f3ece1;--landing-shadow:0 16px 40px #50321424;--accent:#c2410c;--cta:#b45309;--cta-hover:#9a3412;--cta-shadow:#b453093d;--glow:#c2410c14;--map-stroke:#3c281429;--landing-title:#2a2118}
 .landing{background:var(--landing-bg);color:var(--landing-fg)}
-.promo-banner{position:absolute;top:0;left:0;right:0;z-index:4;display:flex;align-items:center;justify-content:center;gap:8px;min-height:36px;padding:calc(8px + env(safe-area-inset-top)) calc(14px + env(safe-area-inset-right)) 8px calc(14px + env(safe-area-inset-left));background:var(--landing-panel);border-bottom:1px solid var(--landing-border);color:var(--landing-fg);font-size:12.5px;line-height:1.3;text-align:center}
+.promo-banner{position:absolute;top:0;left:0;right:0;z-index:4;display:flex;align-items:center;justify-content:center;gap:8px;min-height:36px;padding:calc(8px + env(safe-area-inset-top)) calc(14px + env(safe-area-inset-right)) 8px calc(14px + env(safe-area-inset-left));background:var(--landing-panel);border-bottom:1px solid var(--landing-border);color:var(--landing-fg);font-size:12.5px;line-height:1.3;text-align:center;flex-wrap:wrap;gap:4px 8px}
 .promo-banner::before{content:"";width:6px;height:6px;border-radius:50%;background:var(--green);flex:0 0 6px}
-.landing-header{top:calc(52px + env(safe-area-inset-top))}
+.promo-local{color:var(--landing-muted);white-space:nowrap}
+.landing-header{top:calc(var(--promo-h,36px) + 16px)}
 @media(max-width:640px){.promo-banner{font-size:12px}}
 
 .wordmark{color:var(--landing-fg)}
