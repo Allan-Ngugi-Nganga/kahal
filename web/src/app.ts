@@ -463,7 +463,7 @@ function renderMessages(): void {
         const quiet = document.createElement("div");
         quiet.className = "search-quiet";
         quiet.innerHTML = '<p></p><button type="button" class="search-share"></button>';
-        quiet.firstElementChild!.textContent = t("chat.quiet");
+        quiet.firstElementChild!.textContent = (window as any).KahalQuiet?.() ?? t("chat.quiet");
         const share = quiet.lastElementChild as HTMLButtonElement;
         share.textContent = t("chat.share_friend");
         share.addEventListener("click", () => void shareSite());
@@ -1127,7 +1127,7 @@ function loadSharePassport(): Promise<void> {
     const existing = (window as any).KahalSharePassport;
     if (existing) { resolve(); return; }
     const s = document.createElement("script");
-    s.src = "/static/sharepassport.js?v=0.4.60";
+    s.src = "/static/sharepassport.js?v=0.4.61";
     s.onload = () => resolve();
     s.onerror = () => reject(new Error("share script"));
     document.head.appendChild(s);
@@ -1144,7 +1144,7 @@ async function sharePassport(): Promise<void> {
 }
 
 async function shareSite(): Promise<void> {
-  const url = "https://kahal.space";
+  const url = "https://kahal.space/?src=share";
   const nav = navigator as any;
   if (typeof nav.share === "function") {
     try {

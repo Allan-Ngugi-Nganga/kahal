@@ -29,26 +29,27 @@ type HourBucket struct {
 
 // DayStats is the aggregate snapshot for one UTC day.
 type DayStats struct {
-	Date                        string  `json:"date"`
-	LandingViews                int64   `json:"landing_views"`
-	QueueJoins                  int64   `json:"queue_joins"`
-	QueueAbandons               int64   `json:"queue_abandons"`
-	AvgWaitBeforeLeavingSeconds float64 `json:"avg_wait_before_leaving_seconds"`
-	PairsFormed                 int64   `json:"pairs_formed"`
-	MessagesRelayed             int64   `json:"messages_relayed"`
-	ChatsOver1Min               int64   `json:"chats_over_1min"`
-	PeakConcurrentUsers         int64   `json:"peak_concurrent_users"`
-	CountriesSeen               int64   `json:"countries_seen"`
-	UniqueVisitors              int64   `json:"unique_visitors"`
-	QueueAbandonsCancelled      int64   `json:"queue_abandons_cancelled"`
-	QueueAbandonsDisconnected   int64   `json:"queue_abandons_disconnected"`
-	QueueAbandonsText           int64   `json:"queue_abandons_text"`
-	QueueAbandonsVideo          int64   `json:"queue_abandons_video"`
-	QueueAbandonsVoice          int64   `json:"queue_abandons_voice"`
-	QueueWaitLt10s              int64   `json:"queue_abandon_wait_lt10s"`
-	QueueWait10To30s            int64   `json:"queue_abandon_wait_10_30s"`
-	QueueWait30To60s            int64   `json:"queue_abandon_wait_30_60s"`
-	QueueWait60sPlus            int64   `json:"queue_abandon_wait_60s_plus"`
+	Date                        string           `json:"date"`
+	LandingViews                int64            `json:"landing_views"`
+	QueueJoins                  int64            `json:"queue_joins"`
+	QueueAbandons               int64            `json:"queue_abandons"`
+	AvgWaitBeforeLeavingSeconds float64          `json:"avg_wait_before_leaving_seconds"`
+	PairsFormed                 int64            `json:"pairs_formed"`
+	MessagesRelayed             int64            `json:"messages_relayed"`
+	ChatsOver1Min               int64            `json:"chats_over_1min"`
+	PeakConcurrentUsers         int64            `json:"peak_concurrent_users"`
+	CountriesSeen               int64            `json:"countries_seen"`
+	UniqueVisitors              int64            `json:"unique_visitors"`
+	QueueAbandonsCancelled      int64            `json:"queue_abandons_cancelled"`
+	QueueAbandonsDisconnected   int64            `json:"queue_abandons_disconnected"`
+	QueueAbandonsText           int64            `json:"queue_abandons_text"`
+	QueueAbandonsVideo          int64            `json:"queue_abandons_video"`
+	QueueAbandonsVoice          int64            `json:"queue_abandons_voice"`
+	QueueWaitLt10s              int64            `json:"queue_abandon_wait_lt10s"`
+	QueueWait10To30s            int64            `json:"queue_abandon_wait_10_30s"`
+	QueueWait30To60s            int64            `json:"queue_abandon_wait_30_60s"`
+	QueueWait60sPlus            int64            `json:"queue_abandon_wait_60s_plus"`
+	LandingSources              map[string]int64 `json:"landing_sources,omitempty"`
 }
 
 // Report is the JSON returned by /admin/stats.
@@ -166,6 +167,14 @@ func (s *Store) hourInc(field string, n int64) {
 }
 
 func (s *Store) LandingView() { s.inc("landing_views", 1) }
+
+// SourceSeen records one landing view by coarse traffic source.
+func (s *Store) SourceSeen(src string) {
+	switch src {
+	case "x", "tiktok", "instagram", "share", "search", "other", "direct":
+		s.inc("source_"+src, 1)
+	}
+}
 
 func (s *Store) QueueJoin() {
 	s.inc("queue_joins", 1)
@@ -498,7 +507,15 @@ func dayFromHash(date string, hash map[string]string, countries, visitors int64)
 		avg = float64(get("queue_wait_ms_total")) / 1000 / float64(abandons)
 		avg = math.Round(avg*10) / 10
 	}
-	return DayStats{
+	sources := map[string]int64{}
+	for k, v := range hash {
+		if strings.HasPrefix(k, "source_") {
+			if n, err := strconv.ParseInt(v, 10, 64); err == nil && n > 0 {
+				sources[strings.TrimPrefix(k, "source_")] = n
+			}
+		}
+	}
+	st := DayStats{
 		Date:                        date,
 		LandingViews:                get("landing_views"),
 		QueueJoins:                  get("queue_joins"),
@@ -520,4 +537,8 @@ func dayFromHash(date string, hash map[string]string, countries, visitors int64)
 		QueueWait30To60s:            get("queue_abandon_wait_30_60s"),
 		QueueWait60sPlus:            get("queue_abandon_wait_60s_plus"),
 	}
+	if len(sources) > 0 {
+		st.LandingSources = sources
+	}
+	return st
 }

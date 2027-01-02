@@ -128,6 +128,10 @@ func TestStoreAggregatesAndReport(t *testing.T) {
 	s.UniqueVisitor("visitor-a")
 	s.UniqueVisitor("visitor-b")
 	s.UniqueVisitor("visitor-a")
+	s.SourceSeen("x")
+	s.SourceSeen("tiktok")
+	s.SourceSeen("x")
+	s.SourceSeen("bogus")
 
 	rep, err := s.Report(context.Background(), now)
 	if err != nil {
@@ -142,6 +146,9 @@ func TestStoreAggregatesAndReport(t *testing.T) {
 		got.QueueAbandonsText != 1 || got.QueueAbandonsVideo != 1 ||
 		got.QueueWaitLt10s != 2 {
 		t.Fatalf("today = %+v", got)
+	}
+	if got.LandingSources["x"] != 2 || got.LandingSources["tiktok"] != 1 || got.LandingSources["bogus"] != 0 {
+		t.Fatalf("sources = %+v", got.LandingSources)
 	}
 	if rep.Yesterday.Date != "2026-12-29" || rep.Yesterday.QueueJoins != 0 {
 		t.Fatalf("yesterday = %+v", rep.Yesterday)
