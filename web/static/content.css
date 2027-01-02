@@ -1,8 +1,9 @@
-@font-face{font-family:Inter;font-style:normal;font-weight:100 900;font-display:swap;src:url(/static/inter.woff2?v=0.4.61) format("woff2")}
+@font-face{font-family:Inter;font-style:normal;font-weight:100 900;font-display:swap;src:url(/static/inter.woff2?v=0.4.62) format("woff2")}
 .landing{position:relative;inset:auto;height:auto;min-height:100dvh;overflow:visible}
 html,body{height:auto;min-height:100%;overflow-x:hidden;overflow-y:auto}
 body.in-chat{height:100dvh;overflow:hidden}
-html.ios body{height:auto;overflow-y:auto}
+html.ios{height:auto;min-height:100%;overflow-y:auto;-webkit-overflow-scrolling:touch}
+html.ios body{height:auto;min-height:100%;overflow-y:auto}
 html.ios body.in-chat{height:var(--vvh,100dvh);overflow:hidden}
 .landing-screen{position:relative;height:100dvh;min-height:100dvh;overflow:hidden}
 .scroll-hint{position:absolute;left:50%;bottom:22px;transform:translateX(-50%);z-index:4;display:inline-flex;align-items:center;gap:6px;padding:8px 10px;color:var(--muted);text-decoration:none;font:600 12px/1 Inter,system-ui,sans-serif;letter-spacing:.02em}
