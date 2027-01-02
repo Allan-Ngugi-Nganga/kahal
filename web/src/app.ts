@@ -97,6 +97,8 @@ let ended = false;
 let inChat = false;
 let paired = false;
 let searching = false;
+let quietTimer = 0;
+let quietShown = false;
 let peerCountry = "XX";
 let distanceKm = 0;
 
@@ -326,6 +328,16 @@ function recordMatch(country: string, dist: number): void {
   savePassport();
   updatePassportUI();
 }
+function armQuiet(): void {
+  clearTimeout(quietTimer);
+  quietShown = false;
+  if (!voiceMode && !videoMode) quietTimer = setTimeout(() => {
+    if (!searching || notice?.kind !== "searching") return;
+    quietShown = true;
+    renderMessages();
+  }, 15000);
+}
+
 function finishMatch(): void {
   if (paired && !matchCounted) {
     matchCounted = true;
@@ -447,6 +459,16 @@ function renderMessages(): void {
       cancel.textContent = t("call.cancel");
       cancel.addEventListener("click", (e) => { e.preventDefault(); leaveToLanding(); });
       card.appendChild(cancel);
+      if (quietShown) {
+        const quiet = document.createElement("div");
+        quiet.className = "search-quiet";
+        quiet.innerHTML = '<p></p><button type="button" class="search-share"></button>';
+        quiet.firstElementChild!.textContent = t("chat.quiet");
+        const share = quiet.lastElementChild as HTMLButtonElement;
+        share.textContent = t("chat.share_friend");
+        share.addEventListener("click", () => void shareSite());
+        card.appendChild(quiet);
+      }
       inner.appendChild(card);
     }
   } else if (notice) {
@@ -563,6 +585,7 @@ function startSearchState(): void {
   partnerTyping = false;
   ratedThisPair = false;
   notice = { kind: "searching" };
+  armQuiet();
   setComposerEnabled(false);
   input.value = "";
   autoGrow();
@@ -1104,7 +1127,7 @@ function loadSharePassport(): Promise<void> {
     const existing = (window as any).KahalSharePassport;
     if (existing) { resolve(); return; }
     const s = document.createElement("script");
-    s.src = "/static/sharepassport.js?v=0.4.59";
+    s.src = "/static/sharepassport.js?v=0.4.60";
     s.onload = () => resolve();
     s.onerror = () => reject(new Error("share script"));
     document.head.appendChild(s);

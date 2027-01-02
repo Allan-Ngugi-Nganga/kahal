@@ -99,3 +99,7 @@ body:not(.video-on):not(.voice-on) .chat-header,body:not(.video-on):not(.voice-o
 }
 .peer-sub.off .dot{background:var(--muted)}
 body.voice-on.call-standby .composer,body.video-on.call-standby .composer{display:none}
+.search-quiet{display:flex;flex-direction:column;align-items:center;gap:10px;max-width:330px}
+.search-quiet p{margin:0;font-size:13px;line-height:1.45;color:var(--muted)}
+.search-share{display:inline-flex;align-items:center;justify-content:center;height:36px;padding:0 16px;border:1px solid var(--border);border-radius:999px;background:transparent;color:var(--text);font-size:12px;font-weight:600}
+.search-share:hover{border-color:var(--out)}
